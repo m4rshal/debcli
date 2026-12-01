@@ -90,9 +90,9 @@ apt remove scoop:git -y
 
 ## Tests
 
-- Unit tests: `cargo test` in `rs` (14 tests).
+- Unit tests: `cargo test` in `rs` (16 tests).
 - Lint: `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` in `rs`.
-- QA: `qa\run-qa.ps1` (about 90 checks; see `QA.md`). Process tests use only a process the script
+- QA: `qa\run-qa.ps1` (110 checks, 111 with the optional network `apt search`; see `QA.md`). Process tests use only a process the script
   starts itself. `apt upgrade` is tested against mock backends, so no real update runs.
 
 ## Manual QA

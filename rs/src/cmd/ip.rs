@@ -124,6 +124,7 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
 }
 
 fn show_addr(ifaces: &[Iface], fam: Family, brief: bool, dev_ok: &dyn Fn(&str) -> bool) -> i32 {
+    let mut brief_rows: Vec<Vec<String>> = Vec::new();
     for i in ifaces.iter().filter(|i| dev_ok(&i.name)) {
         let addrs: Vec<_> = i.addrs.iter().filter(|a| fam_ok(fam, &a.ip)).collect();
         if fam != Family::Any && addrs.is_empty() {
@@ -134,7 +135,11 @@ fn show_addr(ifaces: &[Iface], fam: Family, brief: bool, dev_ok: &dyn Fn(&str) -
                 .iter()
                 .map(|a| format!("{}/{}", a.ip, a.prefix))
                 .collect();
-            println!("{:<16} {:<14} {}", i.name, state_name(i), list.join(" "));
+            brief_rows.push(vec![
+                i.name.clone(),
+                state_name(i).to_string(),
+                list.join(" "),
+            ]);
             continue;
         }
         println!(
@@ -169,10 +174,14 @@ fn show_addr(ifaces: &[Iface], fam: Family, brief: bool, dev_ok: &dyn Fn(&str) -
             );
         }
     }
+    if brief {
+        print!("{}", util::render_rows(&brief_rows, &[false, false, false]));
+    }
     util::OK
 }
 
 fn show_link(ifaces: &[Iface], brief: bool, dev_ok: &dyn Fn(&str) -> bool) -> i32 {
+    let mut brief_rows: Vec<Vec<String>> = Vec::new();
     for i in ifaces.iter().filter(|i| dev_ok(&i.name)) {
         if brief {
             let mac = if i.mac.is_empty() {
@@ -180,7 +189,7 @@ fn show_link(ifaces: &[Iface], brief: bool, dev_ok: &dyn Fn(&str) -> bool) -> i3
             } else {
                 mac_text(&i.mac)
             };
-            println!("{:<16} {:<14} {}", i.name, state_name(i), mac);
+            brief_rows.push(vec![i.name.clone(), state_name(i).to_string(), mac]);
             continue;
         }
         println!(
@@ -192,6 +201,9 @@ fn show_link(ifaces: &[Iface], brief: bool, dev_ok: &dyn Fn(&str) -> bool) -> i3
             state_name(i)
         );
         print_link_mac(i);
+    }
+    if brief {
+        print!("{}", util::render_rows(&brief_rows, &[false, false, false]));
     }
     util::OK
 }
@@ -226,16 +238,19 @@ fn print_link_mac(i: &Iface) {
     }
 }
 
-/// Windows routing protocol number -> iproute2 "proto" label.
-fn proto_name(p: u32) -> String {
-    match p {
-        2 => "kernel".into(),
-        3 => "static".into(),
-        other => format!("windows-{}", other),
-    }
-}
-
+/// `ip route` / `ip r` show IPv4 unless -6 is given (iproute2 behaviour, F02).
+///
+/// Only values Windows reports are printed: destination/prefix, via (gateway), dev (interface),
+/// proto (Windows MIB_IPFORWARD_PROTO number, not translated) and metric (effective metric).
+/// `scope` and `src` are not printed: Windows does not report them per route, and deriving
+/// them would present estimates as measured values (F03).
+///
+/// Effective metric (F03): Windows selects a route by RouteMetric + InterfaceMetric when the
+/// interface has UseAutomaticMetric set, and by RouteMetric alone otherwise. The value printed
+/// as `metric` is that effective metric. Linux's `metric` is the route priority, which is the
+/// same thing for comparison purposes (lower wins).
 fn show_route(ifaces: &[Iface], fam: Family, dev_ok: &dyn Fn(&str) -> bool) -> i32 {
+    let fam = if fam == Family::Any { Family::V4 } else { fam };
     let routes = match net::routes() {
         Ok(r) => r,
         Err(e) => return util::err_ret("ip", e, util::FAIL),
@@ -247,14 +262,26 @@ fn show_route(ifaces: &[Iface], fam: Family, dev_ok: &dyn Fn(&str) -> bool) -> i
             .map(|i| i.name.clone())
             .unwrap_or_else(|| idx.to_string())
     };
-    let mut rows: Vec<_> = routes
+    let mut iface_metrics: std::collections::HashMap<(bool, u32), Option<net::IfMetric>> =
+        std::collections::HashMap::new();
+    let mut rows: Vec<(&net::Route, u32)> = Vec::new();
+    for r in routes
         .iter()
         .filter(|r| fam_ok(fam, &r.dest) && dev_ok(&name_of(r.ifindex)))
-        .collect();
-    // default routes first, then by prefix length (longest first) like `ip route`
-    rows.sort_by_key(|r| (r.prefix != 0, std::cmp::Reverse(r.prefix)));
-    for r in rows {
-        let dev = name_of(r.ifindex);
+    {
+        let v4 = r.dest.is_ipv4();
+        let im = *iface_metrics
+            .entry((v4, r.ifindex))
+            .or_insert_with(|| net::interface_metric(v4, r.ifindex));
+        let effective = match im {
+            Some(m) if m.automatic => r.metric.saturating_add(m.metric),
+            _ => r.metric,
+        };
+        rows.push((r, effective));
+    }
+    // default routes first, then longest prefix first, then lowest metric
+    rows.sort_by_key(|(r, m)| (r.prefix != 0, std::cmp::Reverse(r.prefix), *m));
+    for (r, metric) in rows {
         let mut line = if r.prefix == 0 && r.dest.is_unspecified() {
             "default".to_string()
         } else {
@@ -263,46 +290,15 @@ fn show_route(ifaces: &[Iface], fam: Family, dev_ok: &dyn Fn(&str) -> bool) -> i
         if let Some(gw) = r.gateway {
             line += &format!(" via {}", gw);
         }
-        line += &format!(" dev {} proto {}", dev, proto_name(r.proto));
-        if r.gateway.is_none() && r.prefix != 0 {
-            line += " scope link";
-            if let Some(src) = connected_src(ifaces, r.ifindex, &r.dest) {
-                line += &format!(" src {}", src);
-            }
-        }
-        line += &format!(" metric {}", r.metric);
+        line += &format!(
+            " dev {} proto {} metric {}",
+            name_of(r.ifindex),
+            r.proto,
+            metric
+        );
         println!("{}", line);
     }
     util::OK
-}
-
-/// Address on `ifindex` that belongs to the same network as `dest` (for `src` field).
-fn connected_src(ifaces: &[Iface], ifindex: u32, dest: &IpAddr) -> Option<IpAddr> {
-    let i = ifaces.iter().find(|i| i.index == ifindex)?;
-    i.addrs
-        .iter()
-        .find(|a| same_family(&a.ip, dest) && same_net(&a.ip, a.prefix, dest))
-        .map(|a| a.ip)
-}
-
-fn same_family(a: &IpAddr, b: &IpAddr) -> bool {
-    a.is_ipv4() == b.is_ipv4()
-}
-
-fn same_net(a: &IpAddr, prefix: u8, b: &IpAddr) -> bool {
-    match (a, b) {
-        (IpAddr::V4(x), IpAddr::V4(y)) => {
-            let bits = 32u32.saturating_sub(prefix as u32);
-            let mask = if bits >= 32 { 0 } else { u32::MAX << bits };
-            (u32::from(*x) & mask) == (u32::from(*y) & mask)
-        }
-        (IpAddr::V6(x), IpAddr::V6(y)) => {
-            let bits = 128u32.saturating_sub(prefix as u32);
-            let mask: u128 = if bits >= 128 { 0 } else { u128::MAX << bits };
-            (u128::from(*x) & mask) == (u128::from(*y) & mask)
-        }
-        _ => false,
-    }
 }
 
 fn neigh_state(s: u32) -> &'static str {
@@ -345,14 +341,6 @@ fn show_neigh(ifaces: &[Iface], fam: Family, dev_ok: &dyn Fn(&str) -> bool) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn same_network_checks_prefix() {
-        let a: IpAddr = "10.11.204.83".parse().unwrap();
-        assert!(same_net(&a, 16, &"10.11.0.0".parse().unwrap()));
-        assert!(!same_net(&a, 24, &"10.11.0.0".parse().unwrap()));
-        assert!(!same_net(&a, 16, &"fe80::1".parse().unwrap()));
-    }
 
     #[test]
     fn neighbour_states_map_to_iproute2_names() {

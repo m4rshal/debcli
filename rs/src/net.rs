@@ -8,8 +8,8 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GetAdaptersAddresses, GetIpForwardTable2, GetIpNetTable2,
-    IP_ADAPTER_ADDRESSES_LH, MIB_IPFORWARD_TABLE2, MIB_IPNET_TABLE2,
+    FreeMibTable, GetAdaptersAddresses, GetIpForwardTable2, GetIpInterfaceEntry, GetIpNetTable2,
+    IP_ADAPTER_ADDRESSES_LH, MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW, MIB_IPNET_TABLE2,
 };
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_INET,
@@ -248,6 +248,28 @@ pub fn scope_of(ip: &IpAddr) -> &'static str {
             }
         }
     }
+}
+
+/// Interface metric as Windows reports it (MIB_IPINTERFACE_ROW), with the automatic flag.
+#[derive(Clone, Copy, Debug)]
+pub struct IfMetric {
+    pub metric: u32,
+    /// When true, the effective route metric is RouteMetric + InterfaceMetric.
+    pub automatic: bool,
+}
+
+/// Reads the interface metric for one interface and address family (IPv4 or IPv6).
+pub fn interface_metric(v4: bool, ifindex: u32) -> Option<IfMetric> {
+    let mut row: MIB_IPINTERFACE_ROW = unsafe { std::mem::zeroed() };
+    row.Family = if v4 { AF_INET } else { AF_INET6 };
+    row.InterfaceIndex = ifindex;
+    if unsafe { GetIpInterfaceEntry(&mut row) } != ERROR_SUCCESS {
+        return None;
+    }
+    Some(IfMetric {
+        metric: row.Metric,
+        automatic: row.UseAutomaticMetric != 0,
+    })
 }
 
 #[cfg(test)]

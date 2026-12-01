@@ -37,6 +37,24 @@ Differences that matter in practice:
 To get GNU grep, install Scoop's `grep` package and put it before Coreutils on PATH. The
 decision was to keep the existing tool as instructed.
 
+### du (Microsoft Coreutils; not reimplemented) (F09)
+
+`du` is provided by Microsoft Coreutils and is **not** part of debcli. Findings from isolated tests:
+
+- **Junction loops do not hang it.** In a temp tree with a junction back to its parent, `du -sh`
+  finished at once and counted each real file once (junctions are not followed by default).
+  Use `du -L` only when you need to follow symlinks: that option is the one that can loop.
+- **Time scales with the number of files, not the size.** On the test machine `du -sh` on an
+  856 MB project tree took 9.4 s. On a 1.1 GB Cargo registry (many small files) it took 334 s.
+  A home directory (AppData, OneDrive, ownCloud, Rustup/Cargo, repositories) can take far longer.
+- **Workarounds**: run `du` per directory (`du -sh .\repo`, `du -d 1 -h C:\Users\<you>`), skip
+  the sync and cache folders, and run it from an elevated or idle shell when scanning large trees.
+- **Cloud placeholders**: `du` reads metadata, not file contents, so it does not download content
+  in normal use. The effect of OneDrive "Files On-Demand" placeholders on a full-tree scan has not
+  been measured here (manual QA).
+- Whether a hang is a Coreutils bug or a debcli bug: debcli has no `du`, so a `du` problem is a
+  Coreutils issue. The QA suite runs a junction-loop test (F09) to catch regressions in that tool.
+
 ### df (Windows output accepted)
 
 `df` prints Windows volume identifiers (`\\?\Volume{GUID}\`) in the Filesystem column and
@@ -54,15 +72,29 @@ Every command accepts `--help`. Command names are also available as `debcli COMM
 | `ip -4 …`, `ip -6 …` | implemented (family filter) |
 | `ip -br a`, `ip -brief …` | implemented |
 | `ip link`, `ip l`, `ip -br l` | implemented (no qdisc/qlen/group fields) |
-| `ip route`, `ip r`, `ip -4 r` | implemented; `proto` is `kernel` (local), `static` (Windows netmgmt), `windows-N` (other) |
+| `ip r`, `ip route`, `ip -4 r` | IPv4 routes only (iproute2 default, F02); `ip -6 r` shows IPv6 routes |
 | `ip neigh`, `ip n` | implemented; states FAILED/INCOMPLETE/PROBE/DELAY/STALE/REACHABLE/PERMANENT |
 | `ip add/del/set/change/replace/flush/up/down …` | **refused (exit 3)**: use `Set-NetIPAddress`, `New-NetRoute`, `netsh` |
 | `ip -o`, `ip -j`, `ip -s`, `ip -d` | refused (exit 3) |
 
-Differences: interface names are Windows friendly names (`Wi-Fi`, `Loopback Pseudo-Interface 1`),
-which can contain spaces, so `ip -br` columns do not split on whitespace. `scope` is derived
-from the address (host/link/global) as iproute2 does. `brd` is computed from the prefix.
-Lifetimes come from the adapter (`forever` for infinite).
+Differences:
+
+- Interface names are Windows friendly names (`Wi-Fi`, `Loopback Pseudo-Interface 1`,
+  `vEthernet (WSL (Hyper-V firewall))`). They can contain spaces, so `ip -br` output is a table
+  whose columns are sized from the data (F06) and not whitespace-separated. Names are never truncated.
+  Column widths use display width, so wide (CJK) characters align.
+- `scope` in `ip a` is derived from the address (host/link/global) as iproute2 does. `brd` is
+  computed from the prefix. Lifetimes come from the adapter (`forever` for infinite).
+- **Routes (F03).** `metric` is the *effective* metric: when the interface has automatic metric
+  enabled, Windows selects a route by RouteMetric + InterfaceMetric; the value printed is that sum
+  (read from MIB_IPFORWARD_ROW2 and GetIpInterfaceEntry). Linux `metric` is the route priority, and the
+  comparison rule (lower wins) is the same. Verified against `Get-NetRoute` for every route
+  (IPv4 and IPv6) in the QA suite.
+- **Route `proto`** is the Windows MIB_IPFORWARD_PROTO number, printed as measured (for example `2`
+  = local, `3` = netmgmt). It is not translated into Linux names such as `kernel` or `static`,
+  because that mapping was an estimate.
+- **Route `scope` and `src` are not printed.** Windows does not report them per route, and deriving
+  them would present estimates as measured values. Linux `ip r` lines therefore have fewer fields.
 
 ### ss (P1)
 
@@ -70,8 +102,14 @@ Lifetimes come from the adapter (`forever` for infinite).
 
 - Data from the IP Helper owner-PID tables, so the owning process is always known.
 - Default (no `-l`/`-a`): non-listening TCP plus all UDP. `-l` listening only; `-a` everything.
-- `Recv-Q` and `Send-Q` are always `0` (not exposed by the Windows table API).
+- `Recv-Q` and `Send-Q` print `-`. Windows' owner-PID table does not expose them, so they are not
+  printed as a measured `0`. This is the main difference from Linux `ss`.
 - The file descriptor is shown as `fd=-` (Windows has no per-process fd numbers).
+- IPv6 addresses with a scope are printed as `[addr%SCOPE]:port`, where SCOPE is the Windows
+  interface index (not the interface name). Example: `[fe80::1b52:7cd0:9e04:4513%45]:1900`.
+- Column widths are computed from the content (F01). Columns are separated by at least two spaces,
+  also when output is redirected to a file or pipe. Long IPv6 addresses and long process names are
+  never truncated or run into the next column.
 - Addresses are always numeric; `-n` is accepted and implied (no service-name lookup).
 - UDP state is `UNCONN`; the peer for UDP is `0.0.0.0:*` / `[::]:*`.
 - Not implemented: `-e`, `-s` summary, filters such as `state`, `dport`, `sport`.
@@ -104,10 +142,30 @@ Lifetimes come from the adapter (`forever` for infinite).
 
 ### free (P2)
 
-`free [-b|-k|-m|-g|-h] [-t] [-s N] [-c N]`. Note: `-h` means human-readable (not help), as on Linux.
+`free [-b|-k|-m|-g|-h] [-t] [-w] [-s N] [-c N]`. `-h` means human-readable (not help), as on Linux.
+`-w` adds Windows-only rows (commit charge and each page file).
 
-- `used` = total − available; `free` = available (Windows has no separate free-vs-cache split).
-- `shared` and `buff/cache` are `0`. Swap is derived from the page file (commit limit minus RAM).
+Every value comes from a Windows API. A value Windows does not provide is printed as `-`; it is never
+printed as a measured `0` (F08).
+
+| Column | Source | Notes |
+|---|---|---|
+| total | GlobalMemoryStatusEx (installed RAM) | |
+| used | total − available | |
+| free | **`-`** | Windows' strict free list needs administrator rights to read |
+| shared | **`-`** | no Windows equivalent |
+| buff/cache | GetPerformanceInfo `SystemCache` ("Cache Bytes") | includes standby pages |
+| available | GlobalMemoryStatusEx `ullAvailPhys` | Windows "Available" (free + standby + zeroed) |
+| Swap total / used / free | NtQuerySystemInformation(SystemPagefileInformation) | the page files themselves, with measured in-use pages |
+
+Swap is **not** derived from commit figures. An earlier estimate (commit charge minus RAM) overstated
+usage by roughly a factor of twelve on the test machine; the page-file records were verified against
+`Win32_PageFileUsage` (allocated size, in-use and peak).
+
+`free -w`: `Commit:` row (charge, headroom, limit from GetPerformanceInfo) and one line per page file.
+
+Consistency: `top` reads the same source, so `top`'s MiB figures match `free -m` within sampling
+time (checked in QA).
 
 ### lscpu (P2)
 
@@ -118,10 +176,35 @@ sockets, NUMA node count, max MHz (registry `~MHz`), and cache sizes (L1d/L1i/L2
 
 ### lsblk (P2)
 
-Lists logical volumes (drive letters). `-b` raw bytes; `-f` adds FSTYPE, LABEL, FSAVAIL, FSUSE%.
+`lsblk [-b] [-f] [-p] [-n]`: a tree of physical disks with their partitions, plus volumes that are not
+on a physical disk (F04).
 
-- Physical disks and partitions are **not** enumerated (no IOCTL tree); NAME is `C:`, `D:`, …
-- TYPE is `part` for fixed and removable volumes, `net`, `rom`, `ram`, or `other`.
+```text
+NAME                              SIZE  TYPE  MOUNTPOINTS
+PhysicalDrive0                       -  disk
+└─(partition table not readable)     -  -     administrator rights required
+   ├─Partition1                   260M  part
+   ├─Partition3                   1.8T  part            C:\
+G:                                400G  vfs             G:\
+```
+
+- **Disk identity** (model, bus, removable) is read without administrator rights. The disk size needs
+  read access, so it prints `-` for a normal user.
+- **Partition table**: IOCTL_DISK_GET_DRIVE_LAYOUT_EX needs administrator rights. Without them the disk
+  line says `administrator rights required`. Partitions are then listed only where a volume exists on
+  them (number and size from the volume's extents). Partitions without a volume (MSR, unlettered
+  recovery) are not shown. With administrator rights the full GPT/MBR table is read, including the
+  partition type names (EFI System, Microsoft Reserved, Basic data, Windows Recovery).
+- **Partition numbers** come from IOCTL_DISK_GET_PARTITION_INFO_EX on the volume (numbers start at 1;
+  a 0 is treated as "not a partition").
+- **TYPE values**: `disk` (physical disk), `part` (partition), `vdisk` (virtual disk: a Windows
+  extension, from the bus type), `removable` (Windows extension), `vfs` (virtual filesystem: a
+  volume with no physical extent, for example a cloud-sync drive), `net` (network), `rom`, `ram`,
+  `other`.
+- **No invented devices**: a virtual volume never gets a PhysicalDrive or Partition number.
+- `-b` raw bytes; `-f` adds FSTYPE, LABEL, SIZE, FSAVAIL, FSUSE% for each partition or volume;
+  `-p` adds PARTTYPE (partition type names and the disk's partition style); `-n` omits the header.
+- A footnote line explains `-` whenever it stands for "needs administrator rights or not reported".
 
 ### ps (P3)
 
@@ -175,6 +258,8 @@ Interactive (curses) mode is refused with exit 3 (`Use: top -b -n 1`).
   `%Cpu(s)` busy/idle from `GetSystemTimes`, memory and swap in MiB.
 - `%CPU` per process over the sampling interval (two samples), per logical CPU like procps.
 - `PR`, `NI`, `SHR`, `S` print `-`.
+- Memory (F08): the same readings as `free`. `free` in `MiB Mem` is `-`, `buff/cache` is the system
+  cache, `avail Mem` is Windows' available memory, and `MiB Swap` is the measured page-file usage.
 
 ### systemctl (P4)
 

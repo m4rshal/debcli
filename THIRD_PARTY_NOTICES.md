@@ -14,6 +14,7 @@ full license texts are in the crate sources and are reproduced below by name.
 | memchr | 2.8.3 | Unlicense OR MIT | byte search (transitive) |
 | windows-sys | 0.101.0 | MIT OR Apache-2.0 | Win32 API bindings |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 | link helper for windows-sys |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | terminal display width for table columns |
 
 Where a crate offers a choice of licenses, debcli uses it under the license shown above. The
 MIT license texts are in each crate's `LICENSE-MIT` (or `license-mit`) file; the Apache-2.0 texts

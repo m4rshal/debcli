@@ -126,6 +126,75 @@ pub fn err_ret(prog: &str, msg: impl AsRef<str>, code: i32) -> i32 {
     code
 }
 
+/// Display width of a string in terminal columns (CJK and wide characters count as two).
+pub fn display_width(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
+}
+
+/// Prints a table whose column widths are computed from the content. Columns are separated by
+/// at least two spaces; the last column is not padded (no trailing blanks). Widths use terminal
+/// display width, so Unicode names align correctly. Nothing is truncated.
+/// `right[i]` right-aligns column `i`.
+pub fn render_table(headers: &[&str], rows: &[Vec<String>], right: &[bool]) -> String {
+    layout(Some(headers), rows, right)
+}
+
+/// Same layout as `render_table`, without a header line (used by `ip -br`).
+pub fn render_rows(rows: &[Vec<String>], right: &[bool]) -> String {
+    layout(None, rows, right)
+}
+
+fn layout(headers: Option<&[&str]>, rows: &[Vec<String>], right: &[bool]) -> String {
+    let cols = match headers {
+        Some(h) => h.len(),
+        None => rows.iter().map(|r| r.len()).max().unwrap_or(0),
+    };
+    let mut widths: Vec<usize> = vec![0; cols];
+    if let Some(h) = headers {
+        for (i, name) in h.iter().enumerate() {
+            widths[i] = display_width(name);
+        }
+    }
+    for row in rows {
+        for (i, cell) in row.iter().enumerate().take(cols) {
+            widths[i] = widths[i].max(display_width(cell));
+        }
+    }
+    let mut out = String::new();
+    let line = |cells: Vec<&str>, out: &mut String| {
+        let mut text = String::new();
+        for (i, cell) in cells.iter().enumerate() {
+            let last = i + 1 == cols;
+            let pad = widths[i].saturating_sub(display_width(cell));
+            let is_right = right.get(i).copied().unwrap_or(false);
+            if is_right {
+                text.push_str(&" ".repeat(pad));
+                text.push_str(cell);
+            } else {
+                text.push_str(cell);
+                if !last {
+                    text.push_str(&" ".repeat(pad));
+                }
+            }
+            if !last {
+                text.push_str("  ");
+            }
+        }
+        out.push_str(text.trim_end());
+        out.push('\n');
+    };
+    if let Some(h) = headers {
+        line(h.to_vec(), &mut out);
+    }
+    for row in rows {
+        let cells: Vec<&str> = (0..cols)
+            .map(|i| row.get(i).map(String::as_str).unwrap_or(""))
+            .collect();
+        line(cells, &mut out);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

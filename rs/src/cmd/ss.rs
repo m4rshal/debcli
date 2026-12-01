@@ -1,7 +1,8 @@
 //! ss: TCP/UDP socket listing from the IP Helper owner-PID tables (includes owning process).
-//! Linux-compatible columns. Differences: Recv-Q/Send-Q are always 0 (not exposed by
-//! Windows), fd is shown as "-" (Windows has no per-process fd numbers), and names are
-//! always numeric (no service-name lookup), so -n is accepted and implied.
+//! Linux-compatible columns. Values Windows does not provide are printed as `-`, never as a
+//! measured 0: Recv-Q and Send-Q (not exposed by the table API) and fd (no per-process fd numbers).
+//! Addresses are always numeric (no service-name lookup), so -n is accepted and implied.
+//! Column widths are computed from the content (F01); nothing is truncated.
 
 use crate::procs;
 use crate::util;
@@ -19,13 +20,14 @@ Usage: ss [ OPTIONS ]
   -l       listening sockets    -a    all sockets (listening and connected)
   -n       numeric (always on)  -p    show owning process
   -4 / -6  IPv4 / IPv6 only     -H    suppress header
-Recv-Q/Send-Q are 0 and fd is '-' (not exposed by Windows).";
+Recv-Q/Send-Q and fd are shown as '-' (Windows does not expose them).
+IPv6 addresses with a scope are shown as [addr%SCOPE]:port, where SCOPE is the interface index.";
 
 #[derive(Clone)]
 struct Sock {
     tcp: bool,
-    local: (IpAddr, u16),
-    peer: (IpAddr, u16),
+    local: (IpAddr, u16, u32),
+    peer: (IpAddr, u16, u32),
     state: String,
     pid: u32,
 }
@@ -81,6 +83,12 @@ fn fetch(tcp: bool, family: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// Parses one owner-PID table. Layouts (x64, little-endian):
+///   MIB_TCPROW_OWNER_PID  (24): state, local addr, local port, remote addr, remote port, pid
+///   MIB_TCP6ROW_OWNER_PID (56): local[16], local scope, local port, remote[16], remote scope,
+///                               remote port, state, pid
+///   MIB_UDPROW_OWNER_PID  (12): local addr, local port, pid
+///   MIB_UDP6ROW_OWNER_PID (28): local[16], local scope, local port, pid
 fn collect(tcp: bool, family: u32, out: &mut Vec<Sock>) {
     let buf = match fetch(tcp, family) {
         Some(b) => b,
@@ -91,12 +99,16 @@ fn collect(tcp: bool, family: u32, out: &mut Vec<Sock>) {
     }
     let n = rd_u32(&buf, 0) as usize;
     let v6 = family == AF_INET6 as u32;
-    // Row sizes: TCP4 24, TCP6 56, UDP4 12, UDP6 28 bytes.
     let row = match (tcp, v6) {
         (true, false) => 24,
         (true, true) => 56,
         (false, false) => 12,
         (false, true) => 28,
+    };
+    let v6addr = |r: &[u8], off: usize| -> IpAddr {
+        let mut a = [0u8; 16];
+        a.copy_from_slice(&r[off..off + 16]);
+        IpAddr::V6(Ipv6Addr::from(a))
     };
     for i in 0..n {
         let off = 4 + i * row;
@@ -104,41 +116,38 @@ fn collect(tcp: bool, family: u32, out: &mut Vec<Sock>) {
             break;
         }
         let r = &buf[off..off + row];
-        let (local, peer, state, pid) = if tcp && !v6 {
-            let la = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 4).to_ne_bytes()));
-            let ra = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 12).to_ne_bytes()));
-            (
-                (la, port_of(rd_u32(r, 8))),
-                (ra, port_of(rd_u32(r, 16))),
-                rd_u32(r, 0),
-                rd_u32(r, 20),
-            )
-        } else if tcp && v6 {
-            let mut la = [0u8; 16];
-            la.copy_from_slice(&r[0..16]);
-            let mut ra = [0u8; 16];
-            // MIB_TCP6ROW_OWNER_PID: addr[16] scope port | addr[16] scope port | state pid
-            ra.copy_from_slice(&r[24..40]);
-            (
-                (IpAddr::V6(Ipv6Addr::from(la)), port_of(rd_u32(r, 20))),
-                (IpAddr::V6(Ipv6Addr::from(ra)), port_of(rd_u32(r, 44))),
+        let (local, peer, state, pid) = match (tcp, v6) {
+            (true, false) => {
+                let la = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 4).to_ne_bytes()));
+                let ra = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 12).to_ne_bytes()));
+                (
+                    (la, port_of(rd_u32(r, 8)), 0),
+                    (ra, port_of(rd_u32(r, 16)), 0),
+                    rd_u32(r, 0),
+                    rd_u32(r, 20),
+                )
+            }
+            (true, true) => (
+                (v6addr(r, 0), port_of(rd_u32(r, 20)), rd_u32(r, 16)),
+                (v6addr(r, 24), port_of(rd_u32(r, 44)), rd_u32(r, 40)),
                 rd_u32(r, 48),
                 rd_u32(r, 52),
-            )
-        } else if !v6 {
-            let la = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 0).to_ne_bytes()));
-            let wild = (IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0);
-            ((la, port_of(rd_u32(r, 4))), wild, 0, rd_u32(r, 8))
-        } else {
-            let mut la = [0u8; 16];
-            la.copy_from_slice(&r[0..16]);
-            let wild = (IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
-            (
-                (IpAddr::V6(Ipv6Addr::from(la)), port_of(rd_u32(r, 20))),
-                wild,
+            ),
+            (false, false) => {
+                let la = IpAddr::V4(Ipv4Addr::from(rd_u32(r, 0).to_ne_bytes()));
+                (
+                    (la, port_of(rd_u32(r, 4)), 0),
+                    (IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0, 0),
+                    0,
+                    rd_u32(r, 8),
+                )
+            }
+            (false, true) => (
+                (v6addr(r, 0), port_of(rd_u32(r, 20)), rd_u32(r, 16)),
+                (IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0, 0),
                 0,
                 rd_u32(r, 24),
-            )
+            ),
         };
         let state_name = if tcp {
             TCP_STATES
@@ -159,21 +168,21 @@ fn collect(tcp: bool, family: u32, out: &mut Vec<Sock>) {
     }
 }
 
-fn fmt_addr(ip: &IpAddr, port: u16) -> String {
-    let star = port == 0;
+/// `addr:port`, `[addr]:port`, or `[addr%scope]:port` for IPv6 with a scope. A port of 0 is
+/// printed as `*` (wildcard), as ss does.
+fn fmt_addr(ip: &IpAddr, port: u16, scope: u32) -> String {
+    let p = if port == 0 {
+        "*".to_string()
+    } else {
+        port.to_string()
+    };
     match ip {
-        IpAddr::V4(v4) => {
-            if star {
-                format!("{}:*", v4)
-            } else {
-                format!("{}:{}", v4, port)
-            }
-        }
+        IpAddr::V4(v4) => format!("{}:{}", v4, p),
         IpAddr::V6(v6) => {
-            if star {
-                format!("[{}]:*", v6)
+            if scope != 0 {
+                format!("[{}%{}]:{}", v6, scope, p)
             } else {
-                format!("[{}]:{}", v6, port)
+                format!("[{}]:{}", v6, p)
             }
         }
     }
@@ -244,37 +253,47 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
         HashMap::new()
     };
 
-    if header {
-        println!(
-            "{:<6}{:<12}{:>7}{:>8}  {:<26}{:<26}{}",
-            "Netid",
-            "State",
-            "Recv-Q",
-            "Send-Q",
-            "Local Address:Port",
-            "Peer Address:Port",
-            if procs_on { "Process" } else { "" }
-        );
+    let mut headers = vec![
+        "Netid",
+        "State",
+        "Recv-Q",
+        "Send-Q",
+        "Local Address:Port",
+        "Peer Address:Port",
+    ];
+    if procs_on {
+        headers.push("Process");
     }
-    for s in &socks {
-        let netid = if s.tcp { "tcp" } else { "udp" };
-        let mut line = format!(
-            "{:<6}{:<12}{:>7}{:>8}  {:<26}{:<26}",
-            netid,
-            s.state,
-            0,
-            0,
-            fmt_addr(&s.local.0, s.local.1),
-            fmt_addr(&s.peer.0, s.peer.1)
-        );
-        if procs_on {
-            let name = names
-                .get(&s.pid)
-                .cloned()
-                .unwrap_or_else(|| "?".to_string());
-            line += &format!("users:((\"{}\",pid={},fd=-))", name, s.pid);
-        }
-        println!("{}", line.trim_end());
+    let rows: Vec<Vec<String>> = socks
+        .iter()
+        .map(|s| {
+            let mut row = vec![
+                if s.tcp { "tcp" } else { "udp" }.to_string(),
+                s.state.clone(),
+                "-".to_string(), // Recv-Q: not exposed by Windows (not a measured 0)
+                "-".to_string(), // Send-Q: not exposed by Windows
+                fmt_addr(&s.local.0, s.local.1, s.local.2),
+                fmt_addr(&s.peer.0, s.peer.1, s.peer.2),
+            ];
+            if procs_on {
+                let name = names
+                    .get(&s.pid)
+                    .cloned()
+                    .unwrap_or_else(|| "?".to_string());
+                // fd is '-': Windows has no per-process socket descriptor numbers
+                row.push(format!("users:((\"{}\",pid={},fd=-))", name, s.pid));
+            }
+            row
+        })
+        .collect();
+    let right = [false, false, true, true, false, false, false];
+    let text = util::render_table(&headers, &rows, &right);
+    if header {
+        print!("{}", text);
+    } else {
+        // skip the header line but keep the same column widths
+        let skip = text.find('\n').map_or(0, |i| i + 1);
+        print!("{}", &text[skip..]);
     }
     util::OK
 }

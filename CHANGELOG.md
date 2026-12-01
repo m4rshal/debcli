@@ -2,6 +2,36 @@
 
 All notable changes to debcli are recorded here. Versions follow semantic versioning from 0.1.0.
 
+## Unreleased (follow-up to the 0.1.0 release candidate)
+
+Not tagged or published. The version stays 0.1.0 (release candidate).
+
+### Fixed
+- **F01 `ss`**: column widths are computed from the content. Long IPv6 addresses and process names
+  no longer run into the next column, and redirected output keeps the separation. IPv6 scope IDs are
+  shown as `[addr%index]:port`.
+- **F02 `ip`**: `ip r`, `ip route` and `ip -4 r` show IPv4 routes; `ip -6 r` shows IPv6. `ip a` shows
+  both families, `-4`/`-6` filter as before.
+- **F03 `ip`**: the metric printed for a route is the effective metric (route metric + interface
+  metric when automatic metric is enabled). Verified against `Get-NetRoute` for IPv4 and IPv6. `scope`
+  and `src` are no longer printed, because Windows does not report them and they were estimates.
+  `proto` is the Windows protocol number, not a translated name.
+- **F06 `ip -br`**: columns are sized from the data, including names with spaces and wide characters.
+- **F07 `ss`**: Recv-Q and Send-Q print `-` (not a measured 0).
+- **F08 `free`, `top`**: free and shared are `-` (not available); buff/cache is the system cache;
+  swap is the measured page-file usage. The earlier commit-charge estimate of swap is removed.
+  `free -w` adds the commit charge and each page file.
+- **F04/F05 `lsblk`**: a tree of physical disks and partitions (`PhysicalDriveN`, `PartitionN`) with
+  volumes. Partition tables need administrator rights; without them the disk says so. Volumes that are
+  not on a physical disk are listed at the top level as `vfs`, `net`, `removable`, `rom`, `ram`, or
+  `other`, and never get an invented disk or partition number. `-p` shows partition types.
+- **F09 `du`**: documented (Microsoft Coreutils tool, not reimplemented). Junction loops do not hang it;
+  runtime grows with the number of files. Regression test added.
+
+### Added
+- `free -w`, `lsblk -p`, `lsblk -n` (tree and `-f`, `-b` kept compatible).
+- Regression QA for F01–F09 in `qa/run-qa.ps1`.
+
 ## 0.1.0 - initial release candidate
 
 ### Added

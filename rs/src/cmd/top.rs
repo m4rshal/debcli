@@ -8,9 +8,7 @@ use crate::util;
 use std::collections::HashMap;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::System::SystemInformation::{
-    GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
-};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 const HELP: &str = "\
 Usage: top -b [-n COUNT] [-d SECONDS] [-o cpu|mem|pid] [-c] [-p PID,...]
@@ -26,16 +24,6 @@ enum SortKey {
     Cpu,
     Mem,
     Pid,
-}
-
-fn mem_status() -> Option<MEMORYSTATUSEX> {
-    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
-        None
-    } else {
-        Some(m)
-    }
 }
 
 fn mib(b: u64) -> String {
@@ -184,27 +172,21 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
             };
             println!("%Cpu(s): {:>5.1} busy, {:>5.1} idle", busy, 100.0 - busy);
         }
-        if let Some(m) = mem_status() {
-            let used = m.ullTotalPhys.saturating_sub(m.ullAvailPhys);
+        // Same readings as `free` (F08). "-" = not available; never a measured 0.
+        if let Some(m) = crate::mem::read() {
             println!(
                 "MiB Mem : {:>10} total, {:>10} free, {:>10} used, {:>10} buff/cache",
-                mib(m.ullTotalPhys),
-                mib(m.ullAvailPhys),
-                mib(used),
-                mib(0)
+                mib(m.total_phys),
+                "-",
+                mib(m.used_phys()),
+                mib(m.cache)
             );
-            let swap_total = m.ullTotalPageFile.saturating_sub(m.ullTotalPhys);
-            let swap_free = m
-                .ullAvailPageFile
-                .saturating_sub(m.ullAvailPhys)
-                .min(swap_total);
-            let swap_used = swap_total.saturating_sub(swap_free);
             println!(
                 "MiB Swap: {:>10} total, {:>10} free, {:>10} used. {:>10} avail Mem",
-                mib(swap_total),
-                mib(swap_free),
-                mib(swap_used),
-                mib(m.ullAvailPhys)
+                mib(m.swap_total()),
+                mib(m.swap_free()),
+                mib(m.swap_used()),
+                mib(m.avail_phys)
             );
         }
         println!();

@@ -3,8 +3,10 @@
 //! executable is named debcli.exe, by the first argument (e.g. `debcli ip addr`).
 
 mod cmd;
+mod mem;
 mod net;
 mod procs;
+mod storage;
 mod util;
 
 use std::path::Path;

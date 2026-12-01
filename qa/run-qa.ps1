@@ -185,7 +185,7 @@ Check 'lscpu prints CPU(s) and model name' {
 Check 'lsblk lists drive letters and -f adds FSTYPE' {
     $a = Invoke-Native 'lsblk.exe' @()
     $b = Invoke-Native 'lsblk.exe' @('-f')
-    @{ Ok = ($a.Code -eq 0 -and $a.Text -match '(?m)^C:' -and $b.Text -match 'FSTYPE'); Detail = "code=$($a.Code)/$($b.Code)" }
+    @{ Ok = ($a.Code -eq 0 -and $a.Text -match 'C:\\' -and $b.Text -match 'FSTYPE'); Detail = "code=$($a.Code)/$($b.Code)" }
 }
 
 # ---------- P3 processes (controlled victim only) ----------
@@ -410,7 +410,9 @@ Check 'F10 same app from the other origin warns about duplicate install' {
 }
 
 # ---------- P6 extended ----------
-$f = Join-Path $tmp 'テスト file.txt'
+# Unicode name built from code points so this script stays ASCII (PowerShell 5.1 reads BOM-less UTF-8 as ANSI)
+$uniName = -join ([char[]](0x30C6, 0x30B9, 0x30C8)) + ' file.txt'
+$f = Join-Path $tmp $uniName
 Set-Content -LiteralPath $f -Value 'x' -Encoding ASCII
 Check 'chmod u-w sets read-only on a Unicode-named file' {
     $r = Invoke-Native 'chmod.exe' @('u-w', $f)
@@ -433,6 +435,161 @@ Check 'chown, mount, umount, locate, htop refused (exit 3)' {
         if ($r.Code -ne 3) { $bad += "$c=$($r.Code)" }
     }
     @{ Ok = ($bad.Count -eq 0); Detail = ($bad -join ' ') }
+}
+
+# ---------- F01-F09 regression: column layout, routing families, metrics, lsblk tree, memory, du ----------
+
+# F01: ss columns never run together, IPv6 scope IDs appear as [addr%scope]:port
+Check 'F01 ss -tulpn: no address runs into the next column' {
+    $r = Invoke-Native 'ss.exe' @('-tulpn')
+    # glued = a port or bracket directly followed by the next address, e.g. "1900[::]:*"
+    $glued = @($r.Text -split "`n" | Where-Object { $_ -match '\d\[|\]\d' })
+    @{ Ok = ($r.Code -eq 0 -and $glued.Count -eq 0 -and $r.Text -match '\]:\d+\s{2,}'); Detail = "glued=$($glued.Count) code=$($r.Code)" }
+}
+Check 'F01 ss: IPv6 scope ID shown as [addr%index]:port when a scope exists' {
+    $r = Invoke-Native 'ss.exe' @('-uan')
+    @{ Ok = ($r.Text -match '\[fe80::[0-9a-f:]+%\d+\]:\d+'); Detail = "code=$($r.Code)" }
+}
+Check 'F01 ss redirected output keeps the same column separation' {
+    $tmpFile = Join-Path $env:TEMP ('ssredir_' + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $r = Invoke-Native 'ss.exe' @('-tulpn')
+        & (Join-Path $bin 'ss.exe') -tulpn > $tmpFile
+        $redir = Get-Content -LiteralPath $tmpFile -Raw
+        @{ Ok = ($redir -match 'LISTEN\s{2,}' -and ($redir -split "`n")[0] -match 'Netid\s+State\s+Recv-Q\s+Send-Q\s+Local Address:Port\s+Peer Address:Port\s+Process'); Detail = "bytes=$($redir.Length)" }
+    } finally { Remove-Item -LiteralPath $tmpFile -ErrorAction SilentlyContinue }
+}
+Check 'F07 ss shows Recv-Q/Send-Q as - (not a measured 0)' {
+    $r = Invoke-Native 'ss.exe' @('-tan')
+    $zeros = @($r.Text -split "`n" | Where-Object { $_ -match '^\S+\s+\S+\s+0\s+0\s' })
+    @{ Ok = ($zeros.Count -eq 0 -and $r.Text -match '\s-\s+-\s'); Detail = "zero-pairs=$($zeros.Count)" }
+}
+
+# F02: `ip r` and `ip route` are IPv4 by default; -6 selects IPv6; `ip a` shows both
+Check 'F02 ip r and ip route show IPv4 only' {
+    $a = Invoke-Native 'ip.exe' @('r'); $b = Invoke-Native 'ip.exe' @('route')
+    $v6 = @(($a.Text + "`n" + $b.Text) -split "`n" | Where-Object { $_ -match '(^|\s)[0-9a-f]*:[0-9a-f:]*/\d+' })
+    @{ Ok = ($a.Code -eq 0 -and $b.Code -eq 0 -and $v6.Count -eq 0 -and $a.Text -match 'metric'); Detail = "ipv6-lines=$($v6.Count)" }
+}
+Check 'F02 ip -4 r IPv4 only, ip -6 r IPv6 only' {
+    $v4 = Invoke-Native 'ip.exe' @('-4', 'r'); $v6 = Invoke-Native 'ip.exe' @('-6', 'r')
+    $bad4 = @($v4.Text -split "`n" | Where-Object { $_ -match '\bdev \S+.*' -and $_ -match '[0-9a-f]{1,4}::' })
+    $bad6 = @($v6.Text -split "`n" | Where-Object { $_ -match 'dev \S+' -and $_ -notmatch '[0-9a-f]*:[0-9a-f:]*/\d+' -and $_ -notmatch '^default' })
+    @{ Ok = ($bad4.Count -eq 0 -and $v6.Text -match ':' -and $bad6.Count -eq 0); Detail = "v4-with-v6=$($bad4.Count) v6-odd=$($bad6.Count)" }
+}
+Check 'F02 ip a shows both families; ip -4 a and ip -6 a filter' {
+    $both = Invoke-Native 'ip.exe' @('a'); $v4 = Invoke-Native 'ip.exe' @('-4', 'a'); $v6 = Invoke-Native 'ip.exe' @('-6', 'a')
+    @{ Ok = ($both.Text -match '\binet \d' -and $both.Text -match '\binet6 ' -and $v4.Text -notmatch '\binet6 ' -and $v6.Text -notmatch '\binet \d'); Detail = "codes=$($both.Code)/$($v4.Code)/$($v6.Code)" }
+}
+
+# F03: effective route metric equals Windows RouteMetric + InterfaceMetric (when automatic)
+Check 'F03 ip route metrics match Get-NetRoute (IPv4 and IPv6, read-only comparison)' {
+    $problems = @()
+    $checked = 0
+    foreach ($fam in 'IPv4', 'IPv6') {
+        $lines = if ($fam -eq 'IPv4') { (Invoke-Native 'ip.exe' @('-4', 'r')).Text } else { (Invoke-Native 'ip.exe' @('-6', 'r')).Text }
+        $ours = @{}
+        foreach ($l in ($lines -split "`n")) {
+            if ($l -match '^(\S+)(?: via \S+)? dev (.+?) proto \S+ metric (\d+)\s*$') {
+                $dest = $Matches[1]
+                if ($dest -eq 'default') { $dest = if ($fam -eq 'IPv4') { '0.0.0.0/0' } else { '::/0' } }
+                $ours["$dest|$($Matches[2])"] = [int]$Matches[3]
+            }
+        }
+        $ifm = @{}
+        foreach ($x in Get-NetIPInterface -AddressFamily $fam) { $ifm[$x.ifIndex] = $x }
+        foreach ($r in Get-NetRoute -AddressFamily $fam) {
+            $i = $ifm[$r.ifIndex]
+            $eff = if ($i.AutomaticMetric -eq 'Enabled') { $r.RouteMetric + $i.InterfaceMetric } else { $r.RouteMetric }
+            $key = "$($r.DestinationPrefix)|$($i.InterfaceAlias)"
+            if ($ours.ContainsKey($key)) {
+                $checked++
+                if ($ours[$key] -ne $eff) { $problems += "$fam $key ours=$($ours[$key]) windows=$eff" }
+            }
+        }
+    }
+    @{ Ok = ($problems.Count -eq 0 -and $checked -gt 20); Detail = "checked=$checked mismatches=$($problems.Count) $($problems | Select-Object -First 2)" }
+}
+
+# F06: ip -br a keeps the state column aligned for long interface names
+Check 'F06 ip -br a: state column aligned for every interface name' {
+    $r = Invoke-Native 'ip.exe' @('-br', 'a')
+    $cols = @($r.Text -split "`n" | Where-Object { $_.Trim() -ne '' } | ForEach-Object {
+        $m = [regex]::Match($_, '\s(UP|DOWN|UNKNOWN)\s')
+        if ($m.Success) { $m.Index + 1 } else { -1 }
+    })
+    @{ Ok = ($r.Code -eq 0 -and $cols.Count -ge 2 -and (@($cols | Sort-Object -Unique)).Count -eq 1 -and ($cols -notcontains -1)); Detail = "state-columns=$((@($cols | Sort-Object -Unique)) -join ',')" }
+}
+
+# F04/F05: lsblk tree, volume classification, no invented partition for virtual volumes
+Check 'F04 lsblk shows PhysicalDrive with partition tree and NAME/SIZE/TYPE header' {
+    $r = Invoke-Native 'lsblk.exe' @()
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '^NAME\s+SIZE\s+TYPE\s+MOUNTPOINTS' -and $r.Text -match '(?m)^PhysicalDrive\d+' -and $r.Text -match ('[' + [char]0x251C + [char]0x2514 + ']' + [char]0x2500 + 'Partition\d+')); Detail = "code=$($r.Code)" }
+}
+Check 'F05 lsblk: virtual filesystem volumes have no PhysicalDrive or Partition' {
+    $r = Invoke-Native 'lsblk.exe' @()
+    $vfs = @($r.Text -split "`n" | Where-Object { $_ -match '\bvfs\b' })
+    $bogus = @($vfs | Where-Object { $_ -match 'PhysicalDrive|Partition' })
+    @{ Ok = ($bogus.Count -eq 0 -and $r.Code -eq 0); Detail = "vfs-lines=$($vfs.Count) bogus=$($bogus.Count)" }
+}
+Check 'F04 lsblk -b numeric sizes, -f FSTYPE/LABEL/FSAVAIL, -n no header' {
+    $a = Invoke-Native 'lsblk.exe' @('-b'); $b = Invoke-Native 'lsblk.exe' @('-f'); $c = Invoke-Native 'lsblk.exe' @('-n')
+    @{ Ok = ($a.Code -eq 0 -and $a.Text -match '\s\d{6,}\s' -and $b.Text -match 'FSTYPE\s+LABEL\s+SIZE\s+FSAVAIL' -and $c.Text -notmatch '^NAME'); Detail = "codes=$($a.Code)/$($b.Code)/$($c.Code)" }
+}
+
+# F08: memory figures match Windows; swap is page-file data, not commit-charge estimates
+Check 'F08 free swap total and used match Win32_PageFileUsage' {
+    $r = Invoke-Native 'free.exe' @('-m')
+    $swap = [regex]::Match($r.Text, 'Swap:\s+(\d+)\s+(\d+)\s+(\d+)')
+    $pf = Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue | Measure-Object -Property AllocatedBaseSize -Sum
+    $used = Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue | Measure-Object -Property CurrentUsage -Sum
+    if (-not $swap.Success -or -not $pf) { return @{ Ok = $false; Detail = 'could not read swap or CIM' } }
+    $okTotal = ([int64]$swap.Groups[1].Value -eq [int64]$pf.Sum)
+    $okUsed = ([math]::Abs([int64]$swap.Groups[2].Value - [int64]$used.Sum) -le 40)
+    @{ Ok = ($okTotal -and $okUsed); Detail = "total ours=$($swap.Groups[1].Value) cim=$($pf.Sum) used ours=$($swap.Groups[2].Value) cim=$($used.Sum)" }
+}
+Check 'F08 free: free column is "-" (not a measured 0), shared is "-"' {
+    $r = Invoke-Native 'free.exe' @('-m')
+    $mem = [regex]::Match($r.Text, 'Mem:\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)')
+    @{ Ok = ($mem.Success -and $mem.Groups[3].Value -eq '-' -and $mem.Groups[4].Value -eq '-'); Detail = "free=$($mem.Groups[3].Value) shared=$($mem.Groups[4].Value)" }
+}
+Check 'F08 free -w shows commit charge and each page file' {
+    $r = Invoke-Native 'free.exe' @('-w', '-m')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'Commit:' -and $r.Text -match 'Pagefile .*pagefile\.sys'); Detail = "code=$($r.Code)" }
+}
+Check 'F08 free and top agree on swap used (within 5%)' {
+    $f = Invoke-Native 'free.exe' @('-m'); $t = Invoke-Native 'top.exe' @('-b', '-n', '1', '-d', '1')
+    $fs = [regex]::Match($f.Text, 'Swap:\s+\d+\s+(\d+)')
+    $ts = [regex]::Match($t.Text, 'MiB Swap:\s+[\d.]+ total,\s+[\d.]+ free,\s+([\d.]+) used')
+    if (-not $fs.Success -or -not $ts.Success) { return @{ Ok = $false; Detail = 'could not parse' } }
+    $a = [double]$fs.Groups[1].Value; $b = [double]$ts.Groups[1].Value
+    @{ Ok = ([math]::Abs($a - $b) -le [math]::Max(40, 0.05 * [math]::Max($a, $b))); Detail = "free=$a top=$b" }
+}
+
+# F09: du on a junction loop in an isolated temp folder terminates (Microsoft Coreutils du)
+Check 'F09 du does not hang on a junction loop (isolated temp tree)' {
+    $root = Join-Path $env:TEMP ('du_loop_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path "$root\a\b" | Out-Null
+    try {
+        Set-Content -LiteralPath "$root\a\b\file.txt" -Value ('x' * 5000)
+        cmd /c "mklink /J `"$root\a\b\loop`" `"$root\a`"" | Out-Null
+        $du = (Get-Command du.exe -CommandType Application | Select-Object -First 1).Source
+        # run du in a job with a 20 s limit; the exit code is read inside the job
+        $job = Start-Job -ScriptBlock { param($exe, $dir) $o = & $exe -sh $dir 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($o -join ' ') } } -ArgumentList $du, $root
+        $done = Wait-Job -Job $job -Timeout 20
+        if ($done) {
+            $res = Receive-Job -Job $job
+            Remove-Job -Job $job -Force
+            @{ Ok = ($res.Code -eq 0 -and $res.Out -match '\d'); Detail = "exit=$($res.Code) out=$($res.Out.Trim())" }
+        } else {
+            Stop-Job -Job $job; Remove-Job -Job $job -Force
+            @{ Ok = $false; Detail = 'du did not finish within 20 s' }
+        }
+    } finally {
+        cmd /c "rmdir `"$root\a\b\loop`"" 2>$null | Out-Null
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath "$root.out", "$root.err" -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # ---------- release: version consistency, install layout, portable ----------

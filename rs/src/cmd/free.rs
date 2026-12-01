@@ -1,19 +1,26 @@
-//! free: memory usage from GlobalMemoryStatusEx, laid out like procps `free`.
-//! Mapping: used = total - available; free = available (Windows has no separate
-//! "free" that excludes standby cache); shared and buff/cache are 0 (not reported
-//! in the same form by Windows). Swap = page file minus physical memory (Windows
-//! commit limit model).
+//! free: memory usage laid out like procps `free`, with Windows semantics (F08).
+//!   total      installed physical memory
+//!   used       total - available
+//!   free       "-": Windows' strict free list is not readable without administrator rights
+//!   shared     "-": Windows has no equivalent counter
+//!   buff/cache system cache (Windows "Cache Bytes"); includes standby pages
+//!   available  Windows "Available" (free + standby + zeroed)
+//!   Swap       page files only, from NtQuerySystemInformation (measured in-use pages)
+//! `-w` adds Windows-only rows: commit charge/limit and each page file.
 
+use crate::mem::{self, Memory};
 use crate::util;
 use std::thread::sleep;
 use std::time::Duration;
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const HELP: &str = "\
-Usage: free [-b|-k|-m|-g|-h] [-t] [-s SECONDS] [-c COUNT]
+Usage: free [-b|-k|-m|-g|-h] [-t] [-w] [-s SECONDS] [-c COUNT]
   -b bytes  -k KiB (default)  -m MiB  -g GiB  -h human-readable
   -t        print a total line
-  -s N      repeat every N seconds      -c N  stop after N reports";
+  -w        Windows-only detail: commit charge and each page file
+  -s N      repeat every N seconds      -c N  stop after N reports
+'-' means the value is not available from Windows without administrator rights or has no
+Windows equivalent. It is never printed as 0.";
 
 #[derive(Clone, Copy)]
 enum Unit {
@@ -24,44 +31,25 @@ enum Unit {
     Human,
 }
 
-struct Mem {
-    total: u64,
-    avail: u64,
-    pf_total: u64,
-    pf_avail: u64,
-}
-
-fn read_mem() -> Option<Mem> {
-    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
-        return None;
-    }
-    Some(Mem {
-        total: m.ullTotalPhys,
-        avail: m.ullAvailPhys,
-        pf_total: m.ullTotalPageFile,
-        pf_avail: m.ullAvailPageFile,
-    })
-}
-
-fn fmt(bytes: u64, unit: Unit) -> String {
-    match unit {
-        Unit::Bytes => bytes.to_string(),
-        Unit::Kib => (bytes / 1024).to_string(),
-        Unit::Mib => (bytes / (1024 * 1024)).to_string(),
-        Unit::Gib => (bytes / (1024 * 1024 * 1024)).to_string(),
-        Unit::Human => util::human_iec(bytes),
+/// Formats a byte value, or "-" when the value is not available.
+fn fmt(bytes: Option<u64>, unit: Unit) -> String {
+    match bytes {
+        None => "-".to_string(),
+        Some(b) => match unit {
+            Unit::Bytes => b.to_string(),
+            Unit::Kib => (b / 1024).to_string(),
+            Unit::Mib => (b / (1024 * 1024)).to_string(),
+            Unit::Gib => (b / (1024 * 1024 * 1024)).to_string(),
+            Unit::Human => util::human_iec(b),
+        },
     }
 }
 
-fn print_report(m: &Mem, unit: Unit, total_line: bool) {
-    let used = m.total.saturating_sub(m.avail);
-    let swap_total = m.pf_total.saturating_sub(m.total);
-    let swap_used = (m.pf_total.saturating_sub(m.pf_avail))
-        .saturating_sub(m.total.saturating_sub(m.avail))
-        .min(swap_total);
-    let swap_free = swap_total.saturating_sub(swap_used);
+fn print_report(m: &Memory, unit: Unit, total_line: bool, windows: bool) {
+    let used = m.used_phys();
+    let swap_total = m.swap_total();
+    let swap_used = m.swap_used();
+    let swap_free = m.swap_free();
 
     println!(
         "{:<7}{:>12}{:>12}{:>12}{:>12}{:>12}{:>12}",
@@ -70,31 +58,48 @@ fn print_report(m: &Mem, unit: Unit, total_line: bool) {
     println!(
         "{:<7}{:>12}{:>12}{:>12}{:>12}{:>12}{:>12}",
         "Mem:",
-        fmt(m.total, unit),
-        fmt(used, unit),
-        fmt(m.avail, unit),
-        fmt(0, unit),
-        fmt(0, unit),
-        fmt(m.avail, unit)
+        fmt(Some(m.total_phys), unit),
+        fmt(Some(used), unit),
+        fmt(None, unit),
+        fmt(None, unit),
+        fmt(Some(m.cache), unit),
+        fmt(Some(m.avail_phys), unit)
     );
     println!(
         "{:<7}{:>12}{:>12}{:>12}",
         "Swap:",
-        fmt(swap_total, unit),
-        fmt(swap_used, unit),
-        fmt(swap_free, unit)
+        fmt(Some(swap_total), unit),
+        fmt(Some(swap_used), unit),
+        fmt(Some(swap_free), unit)
     );
     if total_line {
-        let tt = m.total + swap_total;
-        let tu = used + swap_used;
-        let tf = m.avail + swap_free;
         println!(
             "{:<7}{:>12}{:>12}{:>12}",
             "Total:",
-            fmt(tt, unit),
-            fmt(tu, unit),
-            fmt(tf, unit)
+            fmt(Some(m.total_phys + swap_total), unit),
+            fmt(Some(used + swap_used), unit),
+            fmt(Some(m.avail_phys + swap_free), unit)
         );
+    }
+    if windows {
+        println!(
+            "{:<7}{:>12}{:>12}{:>12}",
+            "Commit:",
+            fmt(Some(m.commit_total), unit),
+            fmt(Some(m.commit_limit.saturating_sub(m.commit_total)), unit),
+            fmt(Some(m.commit_limit), unit)
+        );
+        println!("{:<7}{:>12}{:>12}{:>12}", "", "charge", "headroom", "limit");
+        for p in &m.pagefiles {
+            println!(
+                "Pagefile {}  total {}  used {}  peak {}",
+                p.name,
+                fmt(Some(p.total), unit),
+                fmt(Some(p.used), unit),
+                fmt(Some(p.peak), unit)
+            );
+        }
+        println!("standby list and free list: - (administrator rights required; not printed)");
     }
 }
 
@@ -106,6 +111,7 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
     }
     let mut unit = Unit::Kib;
     let mut total = false;
+    let mut windows = false;
     let mut seconds: Option<u64> = None;
     let mut count: Option<u64> = None;
     let mut it = args.iter();
@@ -117,6 +123,7 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
             "-g" => unit = Unit::Gib,
             "-h" | "--human" => unit = Unit::Human,
             "-t" | "--total" => total = true,
+            "-w" | "--wide" => windows = true,
             "-s" | "-c" => {
                 let v = match it.next().and_then(|v| v.parse::<u64>().ok()) {
                     Some(v) => v,
@@ -133,12 +140,12 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
     }
     let mut done = 0u64;
     loop {
-        match read_mem() {
-            Some(m) => print_report(&m, unit, total),
+        match mem::read() {
+            Some(m) => print_report(&m, unit, total, windows),
             None => {
                 return util::err_ret(
                     prog,
-                    format!("GlobalMemoryStatusEx failed: {}", util::last_error()),
+                    format!("memory query failed: {}", util::last_error()),
                     util::FAIL,
                 );
             }

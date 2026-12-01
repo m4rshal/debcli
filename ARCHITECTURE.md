@@ -55,6 +55,13 @@ the normal path). Shared access patterns:
 | services | `cmd/systemctl.rs` | OpenSCManagerW, EnumServicesStatusExW, Start/Control/ChangeServiceConfig |
 | event log | `cmd/journalctl.rs` | EvtQuery, EvtNext, EvtRender (XML) |
 | read-only attribute | `cmd/extended.rs` | GetFileAttributesW, SetFileAttributesW |
+| interface metric (route metric) | `net.rs` | GetIpInterfaceEntry (MIB_IPINTERFACE_ROW) |
+| memory and page files | `mem.rs` | GlobalMemoryStatusEx, GetPerformanceInfo, NtQuerySystemInformation(SystemPagefileInformation) |
+| disks, partitions, volumes | `storage.rs` | CreateFileW (query-only handles), DeviceIoControl: IOCTL_STORAGE_QUERY_PROPERTY, IOCTL_DISK_GET_LENGTH_INFO, IOCTL_DISK_GET_DRIVE_LAYOUT_EX (admin), IOCTL_DISK_GET_PARTITION_INFO_EX, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS; FindFirstVolume, GetVolumePathNamesForVolumeName |
+
+Table output: `util::render_table` / `util::render_rows` compute column widths from the content
+with terminal display width (unicode-width), separate columns by at least two spaces, and never
+truncate. `ss`, `ip -br`, and `lsblk` use it, so redirected output has the same layout as a console.
 
 Pointers from the Win32 API are wrapped in `util::Handle` (closed on drop) or converted to owned
 Rust values before use. `FFI` helpers that read tables document the layout they rely on.

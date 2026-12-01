@@ -52,6 +52,31 @@ Mock backends (`qa/mock`):
 - `upgrade --all` and `update *` only append a line to `DEBCLI_MOCK_LOG`. The QA reads that log to
   prove that no real upgrade request happened where none was expected.
 
+## F01–F09 regression (follow-up to the RC)
+
+| Check | What it verifies | Side effects |
+|---|---|---|
+| F01 ss no glued columns | no port or bracket directly followed by the next address (`1900[::]`) in `ss -tulpn` | none |
+| F01 scoped IPv6 | `[fe80::…%index]:port` appears for a link-local listener | none |
+| F01 redirected output | `ss -tulpn > file` keeps the header and the two-space separation | temp file, removed |
+| F07 Recv-Q/Send-Q | printed as `-`; no `0 0` pair | none |
+| F02 `ip r`, `ip route` | IPv4 only | none |
+| F02 `ip -4 r`, `ip -6 r` | family filters | none |
+| F02 `ip a`, `ip -4 a`, `ip -6 a` | both families and the filters | none |
+| F03 metrics vs Windows | every route's printed metric equals `Get-NetRoute` RouteMetric + InterfaceMetric (automatic metric) or RouteMetric alone, IPv4 and IPv6 (read-only comparison; at least 20 routes checked) | none |
+| F06 `ip -br a` alignment | the state column starts at the same position for every interface, including long and space-containing names | none |
+| F04 lsblk tree | `NAME SIZE TYPE MOUNTPOINTS` header, a `PhysicalDriveN` line, partition children | none |
+| F05 virtual volumes | no `vfs` line names a PhysicalDrive or Partition | none |
+| F04 `-b`, `-f`, `-n` | raw bytes, filesystem columns, no header | none |
+| F08 swap vs CIM | `free -m` swap total equals the sum of `Win32_PageFileUsage` AllocatedBaseSize; in-use within 40 MiB (CIM read only) | none |
+| F08 `-` values | free and shared columns are `-` | none |
+| F08 `free -w` | Commit row and each page file | none |
+| F08 free vs top | swap in-use agrees within 5 % (or 40 MiB) | none |
+| F09 du junction loop | `du -sh` on a junction back to its parent finishes within 20 s with exit 0 (job with a timeout) | temp tree, removed |
+
+The F03 check and the F08 CIM check are validations against Windows' own data. The F03 check
+also confirms the routing data (`Get-NetRoute`, `Get-NetIPInterface`) is readable without elevation.
+
 ## Unit tests (`cargo test`)
 
 Pure logic only: size formatting (free and lsblk styles), short-flag expansion, UTF-16 round
@@ -87,6 +112,21 @@ These need elevation, a second window, a real service or package, or a PowerShel
 6. `ps aux` and `top -b -n 1` elevated and unelevated (more command lines and owners readable).
 7. PowerShell 7: profile loads the block; `ls`, `ps`, `kill` resolve as functions.
 8. Fresh terminal: `ls -lah`, `ps -ef`, `kill`, `curl --version`, `apt list --installed`.
+9. **Elevated `lsblk` and `lsblk -p`**: the partition table should list every partition (EFI System,
+   Microsoft Reserved, Basic data, Windows Recovery) with its number, size and GPT style. Compare with
+   `Get-Partition`. Non-elevated, the same disk should say `administrator rights required`.
+10. **Elevated `lsblk`**: the disk size should appear for `PhysicalDrive0`; compare with `Get-Disk`.
+11. **Virtual disk**: mount a VHD (`Mount-VHD`, elevated) and confirm its disk line shows TYPE `vdisk`.
+    Not tested automatically: it needs an image and administrator rights.
+12. **Cloud drive**: a OneDrive or Google Drive folder should not appear as a PhysicalDrive or Partition
+    (TYPE `vfs`). Confirm that `du` on a placeholder folder does not download content (watch the sync
+    client's status).
+13. **Elevated `free -w`**: the standby and free rows are only readable with administrator rights; check
+    the values against Resource Monitor. This build still prints them as `-`.
+14. **Link-local scope**: a link-local listener should print `[fe80::…%N]:port`. Compare `N` with the
+    interface index in `Get-NetIPInterface`.
+15. **Large-tree `du`**: `du -sh` on a home directory with OneDrive, ownCloud, Rustup and Cargo. Record the
+    runtime (see COMPATIBILITY.md for the measured rate). This is not run automatically.
 
 ## Results: 0.1.0 release candidate
 

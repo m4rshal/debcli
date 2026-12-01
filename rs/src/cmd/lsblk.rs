@@ -1,100 +1,192 @@
-//! lsblk: lists Windows volumes (drive letters). Physical disk/partition topology is not shown.
-//! Columns mirror util-linux: NAME, RM, SIZE, RO, TYPE, MOUNTPOINTS; -f adds filesystem data.
+//! lsblk: physical disks with their partitions as a tree, plus volumes that are not on a
+//! physical disk (F04, F05).
+//!
+//! Columns: NAME SIZE TYPE MOUNTPOINTS. Options: -b (bytes), -f (FSTYPE, LABEL, FSAVAIL, FSUSE%),
+//! -p (partition type and disk partition style), -n (no header).
+//!
+//! TYPE values: disk (physical disk), part (partition), vdisk (virtual disk, Windows extension),
+//! vfs (virtual filesystem, Windows extension: a volume with no physical extents), net (network
+//! drive), removable (removable drive, Windows extension), rom (optical), ram (RAM disk).
+//! Partition numbers and disk layout need administrator rights; when they are not readable the
+//! line says so instead of showing a value.
 
+use crate::storage::{self, Disk, NEEDS_ADMIN, Volume};
 use crate::util;
-use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDriveStringsW, GetVolumeInformationW,
-};
-
-const DRIVE_REMOVABLE: u32 = 2;
-const DRIVE_FIXED: u32 = 3;
-const DRIVE_REMOTE: u32 = 4;
-const DRIVE_CDROM: u32 = 5;
-const DRIVE_RAMDISK: u32 = 6;
 
 const HELP: &str = "\
-Usage: lsblk [-b] [-f] [-n]
-  -b  sizes in bytes     -f  filesystem columns (FSTYPE, LABEL, FSAVAIL, FSUSE%)
+Usage: lsblk [-b] [-f] [-p] [-n]
+  -b  sizes in bytes
+  -f  filesystem columns: FSTYPE, LABEL, FSAVAIL, FSUSE%
+  -p  partition type (GPT/MBR names) and disk partition style
   -n  no header
-Lists logical volumes (drive letters). Physical disks and partitions are not enumerated.";
+Tree: PhysicalDriveN (disk) with PartitionN children. Volumes not on a physical disk are listed
+at the top level with TYPE vfs, net, removable, rom or ram.
+The partition table needs administrator rights; without it the disk shows the reason.";
 
-struct Vol {
-    root: String,
-    drive_type: u32,
-    total: u64,
-    free: u64,
-    fs: String,
+struct Row {
+    name: String,
+    size: String,
+    kind: String,
+    mounts: String,
+    fstype: String,
     label: String,
+    fsavail: String,
+    fsuse: String,
+    parttype: String,
 }
 
-fn volumes() -> Vec<Vol> {
-    let mut buf = vec![0u16; 512];
-    let n = unsafe { GetLogicalDriveStringsW(buf.len() as u32, buf.as_mut_ptr()) } as usize;
-    if n == 0 {
-        return Vec::new();
+fn size_text(bytes: Option<u64>, raw: bool) -> String {
+    match bytes {
+        None => "-".to_string(),
+        Some(b) if raw => b.to_string(),
+        Some(b) => util::human_si(b),
     }
-    buf.truncate(n);
-    let mut out = Vec::new();
-    for root in buf.split(|&c| c == 0).filter(|s| !s.is_empty()) {
-        let mut w: Vec<u16> = root.to_vec();
-        w.push(0);
-        let root_str = util::from_wide(&w);
-        let drive_type = unsafe { GetDriveTypeW(w.as_ptr()) };
-        let (mut total, mut free) = (0u64, 0u64);
-        let (mut fs, mut label) = (String::new(), String::new());
-        // Disc drives without media fail these calls; leave their sizes at 0.
-        let mut avail_to_caller = 0u64;
-        let mut total_bytes = 0u64;
-        let mut free_bytes = 0u64;
-        if unsafe {
-            GetDiskFreeSpaceExW(
-                w.as_ptr(),
-                &mut avail_to_caller,
-                &mut total_bytes,
-                &mut free_bytes,
-            )
-        } != 0
-        {
-            total = total_bytes;
-            free = avail_to_caller;
-        }
-        let mut lbl = [0u16; 261];
-        let mut fsn = [0u16; 261];
-        if unsafe {
-            GetVolumeInformationW(
-                w.as_ptr(),
-                lbl.as_mut_ptr(),
-                lbl.len() as u32,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                fsn.as_mut_ptr(),
-                fsn.len() as u32,
-            )
-        } != 0
-        {
-            label = util::from_wide(&lbl);
-            fs = util::from_wide(&fsn);
-        }
-        out.push(Vol {
-            root: root_str,
-            drive_type,
-            total,
-            free,
-            fs,
-            label,
-        });
-    }
-    out
 }
 
-fn type_name(t: u32) -> &'static str {
-    match t {
-        DRIVE_REMOVABLE | DRIVE_FIXED => "part",
-        DRIVE_REMOTE => "net",
-        DRIVE_CDROM => "rom",
-        DRIVE_RAMDISK => "ram",
-        _ => "other",
+fn volume_label_for_row(v: &Volume) -> String {
+    v.mounts
+        .first()
+        .map(|m| m.trim_end_matches('\\').to_string())
+        .unwrap_or_else(|| {
+            // No drive letter or mount point: show the GUID tail, never an invented letter.
+            let tail = v.guid.trim_start_matches("\\\\?\\").trim_end_matches('\\');
+            format!("Volume{}", tail)
+        })
+}
+
+fn mounts_text(v: &Volume) -> String {
+    v.mounts.join(" ")
+}
+
+fn fsuse(v: &Volume) -> String {
+    match (v.total, v.free) {
+        (Some(t), Some(f)) if t > 0 => format!("{}%", ((t - f) * 100) / t),
+        _ => "-".to_string(),
+    }
+}
+
+/// Volumes whose extents are on the given disk and partition offset.
+fn volumes_on(vols: &[Volume], disk: u32, offset: u64) -> Vec<&Volume> {
+    vols.iter()
+        .filter(|v| {
+            v.extents
+                .iter()
+                .any(|e| e.disk == disk && e.offset == offset)
+        })
+        .collect()
+}
+
+fn volumes_on_disk(vols: &[Volume], disk: u32) -> Vec<&Volume> {
+    vols.iter()
+        .filter(|v| v.extents.iter().any(|e| e.disk == disk))
+        .collect()
+}
+
+fn volume_row(v: &Volume, name: String, raw: bool, kind: &str, parttype: String) -> Row {
+    Row {
+        name,
+        size: size_text(v.total, raw),
+        kind: kind.to_string(),
+        mounts: mounts_text(v),
+        fstype: v.fs.clone().unwrap_or_else(|| "-".to_string()),
+        label: v.label.clone().unwrap_or_else(|| "-".to_string()),
+        fsavail: size_text(v.free, raw),
+        fsuse: fsuse(v),
+        parttype,
+    }
+}
+
+fn disk_rows(disk: &Disk, vols: &[Volume], raw: bool, out: &mut Vec<Row>) {
+    let disk_kind = if disk.bus_virtual {
+        "vdisk"
+    } else if disk.removable {
+        "removable"
+    } else {
+        "disk"
+    };
+    out.push(Row {
+        name: format!("PhysicalDrive{}", disk.number),
+        size: size_text(disk.size, raw),
+        kind: disk_kind.to_string(),
+        mounts: String::new(),
+        fstype: String::new(),
+        label: disk.model.clone().unwrap_or_default(),
+        fsavail: String::new(),
+        fsuse: String::new(),
+        parttype: disk.style.clone().unwrap_or_else(|| "-".to_string()),
+    });
+    match &disk.partitions {
+        Ok(parts) => {
+            for (idx, p) in parts.iter().enumerate() {
+                let last = idx + 1 == parts.len();
+                let branch = if last { "└─" } else { "├─" };
+                let matched = volumes_on(vols, disk.number, p.offset);
+                let (mounts, fstype, label, fsavail, fsuse) = match matched.first() {
+                    Some(v) => (
+                        matched
+                            .iter()
+                            .flat_map(|v| v.mounts.clone())
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        v.fs.clone().unwrap_or_else(|| "-".into()),
+                        v.label.clone().unwrap_or_else(|| "-".into()),
+                        size_text(v.free, raw),
+                        fsuse(v),
+                    ),
+                    None => ("".into(), "".into(), "".into(), "".into(), "".into()),
+                };
+                out.push(Row {
+                    name: format!("{}Partition{}", branch, p.number),
+                    size: size_text(Some(p.length), raw),
+                    kind: "part".to_string(),
+                    mounts,
+                    fstype,
+                    label,
+                    fsavail,
+                    fsuse,
+                    parttype: p
+                        .name
+                        .clone()
+                        .map_or(p.kind.clone(), |n| format!("{} ({})", p.kind, n)),
+                });
+            }
+        }
+        Err(reason) => {
+            // Partition numbers are unknown without the layout; list the volumes on this disk
+            // by their extent, and say that the table itself was not readable.
+            let mut on_disk = volumes_on_disk(vols, disk.number);
+            on_disk.sort_by_key(|v| v.partition_number.unwrap_or(u32::MAX));
+            out.push(Row {
+                name: "└─(partition table not readable)".to_string(),
+                size: "-".into(),
+                kind: "-".into(),
+                mounts: reason.to_string(),
+                fstype: String::new(),
+                label: String::new(),
+                fsavail: String::new(),
+                fsuse: String::new(),
+                parttype: String::new(),
+            });
+            for (idx, v) in on_disk.iter().enumerate() {
+                let branch = if idx + 1 == on_disk.len() {
+                    "   └─"
+                } else {
+                    "   ├─"
+                };
+                let ext_len = v
+                    .extents
+                    .iter()
+                    .find(|e| e.disk == disk.number)
+                    .map(|e| e.length);
+                let name = match v.partition_number {
+                    Some(n) => format!("{}Partition{}", branch, n),
+                    None => format!("{}(partition number: {})", branch, NEEDS_ADMIN),
+                };
+                let mut row = volume_row(v, name, raw, "part", String::new());
+                row.size = size_text(ext_len, raw);
+                out.push(row);
+            }
+        }
     }
 }
 
@@ -103,79 +195,102 @@ pub fn run(prog: &str, args: &[String]) -> i32 {
         println!("{}", HELP);
         return util::OK;
     }
-    let (mut bytes, mut fsmode, mut noheader) = (false, false, false);
+    let (mut raw, mut fsmode, mut parttype, mut noheader) = (false, false, false, false);
     for a in args {
         match a.as_str() {
-            "-b" => bytes = true,
+            "-b" => raw = true,
             "-f" => fsmode = true,
+            "-p" => parttype = true,
             "-n" => noheader = true,
             s => return util::usage_err(prog, format!("unknown option '{}'", s)),
         }
     }
-    let size = |b: u64| {
-        if bytes {
-            b.to_string()
-        } else {
-            util::human_si(b)
-        }
-    };
-    let vols = volumes();
-    if vols.is_empty() {
-        return util::err_ret(prog, "cannot enumerate volumes", util::FAIL);
+
+    let topo = storage::topology();
+    let mut rows: Vec<Row> = Vec::new();
+
+    // Physical disks (tree).
+    for disk in &topo.disks {
+        disk_rows(disk, &topo.volumes, raw, &mut rows);
     }
-    if !noheader {
-        if fsmode {
-            println!(
-                "{:<8}{:<10}{:<16}{:>9}{:>8}  MOUNTPOINTS",
-                "NAME", "FSTYPE", "LABEL", "FSAVAIL", "FSUSE%"
-            );
-        } else {
-            println!(
-                "{:<8}{:>3} {:>7} {:>3} {:<6}MOUNTPOINTS",
-                "NAME", "RM", "SIZE", "RO", "TYPE"
-            );
-        }
+    // Volumes not on any physical disk: virtual filesystem, network, removable, optical, RAM.
+    for v in topo.volumes.iter().filter(|v| v.extents.is_empty()) {
+        let kind = storage::volume_kind(v);
+        rows.push(volume_row(
+            v,
+            volume_label_for_row(v),
+            raw,
+            kind,
+            String::new(),
+        ));
     }
-    for v in &vols {
-        let name = v.root.trim_end_matches('\\').to_string();
-        let rm = if v.drive_type == DRIVE_REMOVABLE {
-            1
-        } else {
-            0
-        };
-        if fsmode {
-            let pct = match ((v.total - v.free) * 100).checked_div(v.total) {
-                Some(p) => format!("{}%", p),
-                None => String::new(),
+
+    if topo.disks.is_empty() && topo.volumes.is_empty() {
+        return util::err_ret(prog, "cannot enumerate storage devices", util::FAIL);
+    }
+
+    let mut headers: Vec<&str> = vec!["NAME", "SIZE", "TYPE", "MOUNTPOINTS"];
+    let mut right = vec![false, true, false, false];
+    if fsmode {
+        headers = vec![
+            "NAME",
+            "FSTYPE",
+            "LABEL",
+            "SIZE",
+            "FSAVAIL",
+            "FSUSE%",
+            "MOUNTPOINTS",
+        ];
+        right = vec![false, false, false, true, true, true, false];
+    }
+    if parttype {
+        headers.insert(headers.len() - 1, "PARTTYPE");
+        right.insert(right.len() - 1, false);
+    }
+    let table: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| {
+            let mut cells = if fsmode {
+                vec![
+                    r.name.clone(),
+                    r.fstype.clone(),
+                    r.label.clone(),
+                    r.size.clone(),
+                    r.fsavail.clone(),
+                    r.fsuse.clone(),
+                    r.mounts.clone(),
+                ]
+            } else {
+                vec![
+                    r.name.clone(),
+                    r.size.clone(),
+                    r.kind.clone(),
+                    r.mounts.clone(),
+                ]
             };
-            println!(
-                "{:<8}{:<10}{:<16}{:>9}{:>8}  {}",
-                name,
-                v.fs,
-                v.label,
-                if v.total > 0 {
-                    size(v.free)
-                } else {
-                    String::new()
-                },
-                pct,
-                v.root
-            );
-        } else {
-            println!(
-                "{:<8}{:>3} {:>7} {:>3} {:<6}{}",
-                name,
-                rm,
-                if v.total > 0 {
-                    size(v.total)
-                } else {
-                    "0B".into()
-                },
-                0,
-                type_name(v.drive_type),
-                v.root
-            );
-        }
+            if parttype {
+                let last = cells.len() - 1;
+                cells.insert(last, r.parttype.clone());
+            }
+            cells
+        })
+        .collect();
+    let text = util::render_table(&headers, &table, &right);
+    if noheader {
+        let skip = text.find('\n').map_or(0, |i| i + 1);
+        print!("{}", &text[skip..]);
+    } else {
+        print!("{}", text);
+    }
+    // Values that Windows does not give to a normal user are shown as "-"; say why once.
+    let needs_admin = topo
+        .disks
+        .iter()
+        .any(|d| d.partitions.is_err() || d.size.is_none());
+    if needs_admin {
+        println!(
+            "note: '-' means the value needs administrator rights or is not reported for that device."
+        );
     }
     util::OK
 }
