@@ -1,0 +1,3 @@
+# Link the C runtime statically so the portable package needs only Windows system DLLs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

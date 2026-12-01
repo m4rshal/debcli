@@ -223,7 +223,7 @@ Linux binaries. `apt` in this environment means "Windows package manager fronten
 | `apt list [--installed]` | installed packages from both origins (MSIX/Store entries skipped) |
 | `apt install SPEC…` | plan, then confirmation (`-y` or a typed `y`) |
 | `apt remove|purge SPEC…` | plan, then confirmation; `winget uninstall --id … --exact` / `scoop uninstall` |
-| `apt upgrade` | lists winget upgrades, confirms, then `winget upgrade --all`. Scoop packages are **not** upgraded by this command; run `scoop update *` explicitly |
+| `apt upgrade [--backend winget\|scoop\|all] [--dry-run]` | lists what each selected backend can upgrade (winget: `winget upgrade`; Scoop: `scoop status`), reports a package installed from both origins, confirms, then runs each backend's own upgrade (`winget upgrade --all`, `scoop update *`). Each backend's exit code is checked on its own: winget's "no applicable update" code counts as success, Scoop uses 0. `--dry-run` lists and changes nothing. |
 | `apt download`, `apt source`, `apt build-dep` | refused (exit 3) |
 
 Safety rules:
@@ -232,6 +232,14 @@ Safety rules:
   **exactly one** package across both origins. Ambiguous names stop with the candidate list.
 - Without a terminal and without `-y`, install/remove/upgrade refuse (no changes are made).
 - Scoop operations run through `powershell.exe` with a whitelist of argument characters.
+- `install` skips a package already installed from the same origin. A package already installed
+  from the other origin is installed anyway after a warning ("creates a duplicate").
+- `upgrade` reports an application that is upgradable from both origins as a duplicate
+  installation, and lists both.
+
+For testing, two environment variables replace the backends: `DEBCLI_WINGET_EXE` and
+`DEBCLI_SCOOP_EXE` point at another executable (a `.cmd`/`.bat` file runs through `cmd.exe`).
+The QA suite uses this to exercise `apt upgrade` without running a real upgrade.
 
 Differences: no dependency resolution beyond what winget/Scoop do; no `apt-cache policy`,
 `apt-file`, or repository configuration; `apt list` shows installed packages only.

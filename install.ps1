@@ -27,14 +27,33 @@ if (-not (Test-Path -LiteralPath $exeSrc)) {
 }
 $exeDst = Join-Path $binDir 'debcli.exe'
 Copy-Item -LiteralPath $exeSrc -Destination $exeDst -Force
+$version = (& $exeDst --version)
+Write-Host "[ok] $version"
 $names = @(& $exeDst list)
 if ($LASTEXITCODE -ne 0 -or $names.Count -eq 0) { throw "debcli.exe list failed" }
 $manifestPath = Join-Path $shareDir 'commands.txt'
 $previous = @()
 if (Test-Path -LiteralPath $manifestPath) { $previous = @(Get-Content -LiteralPath $manifestPath) }
-foreach ($n in $names) {
-    Copy-Item -LiteralPath $exeDst -Destination (Join-Path $binDir ($n + '.exe')) -Force
+
+# Each command name is a hard link to debcli.exe (no extra disk space, no admin rights on NTFS).
+# If linking fails (e.g. FAT volume), fall back to a copy.
+function Set-CommandEntry {
+    param([string]$Target, [string]$Link)
+    if (Test-Path -LiteralPath $Link) { Remove-Item -LiteralPath $Link -Force }
+    try {
+        New-Item -ItemType HardLink -Path $Link -Target $Target -ErrorAction Stop | Out-Null
+        return 'link'
+    } catch {
+        Copy-Item -LiteralPath $Target -Destination $Link -Force
+        return 'copy'
+    }
 }
+$linked = 0
+$copied = 0
+foreach ($n in $names) {
+    if ((Set-CommandEntry -Target $exeDst -Link (Join-Path $binDir ($n + '.exe'))) -eq 'link') { $linked++ } else { $copied++ }
+}
+Write-Host "[ok] command entries: $linked hard link(s), $copied copy(ies)"
 foreach ($stale in ($previous | Where-Object { $names -notcontains $_ })) {
     Remove-Item -LiteralPath (Join-Path $binDir ($stale + '.exe')) -Force -ErrorAction SilentlyContinue
     Write-Host "[ok] removed stale command $stale"

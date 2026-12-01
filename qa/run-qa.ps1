@@ -435,6 +435,43 @@ Check 'chown, mount, umount, locate, htop refused (exit 3)' {
     @{ Ok = ($bad.Count -eq 0); Detail = ($bad -join ' ') }
 }
 
+# ---------- release: version consistency, install layout, portable ----------
+$repo = Split-Path -Parent $PSScriptRoot
+$cargoVersion = ([regex]::Match((Get-Content -LiteralPath (Join-Path $repo 'rs\Cargo.toml') -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+Check 'release: Cargo.toml, debcli --version, CHANGELOG agree on the version' {
+    $r = Invoke-Native 'debcli.exe' @('--version')
+    $log = Get-Content -LiteralPath (Join-Path $repo 'CHANGELOG.md') -Raw
+    $cliOk = ($r.Text.Trim() -eq "debcli $cargoVersion")
+    $logOk = ($log -match "(?m)^## $([regex]::Escape($cargoVersion))\b")
+    @{ Ok = ($cliOk -and $logOk -and $cargoVersion -eq '0.1.0'); Detail = "Cargo=$cargoVersion cli='$($r.Text.Trim())' changelog=$logOk" }
+}
+Check 'release: installed command entries are hard links to one debcli.exe' {
+    $bin = Join-Path $env:LOCALAPPDATA 'Programs\debcli\bin'
+    $main = Get-Item -LiteralPath (Join-Path $bin 'debcli.exe')
+    $linked = 0
+    foreach ($n in 'ip','ss','apt','kill') {
+        $e = Get-Item -LiteralPath (Join-Path $bin "$n.exe")
+        if ($e.Length -eq $main.Length -and $e.LinkType -eq 'HardLink') { $linked++ }
+    }
+    @{ Ok = ($linked -eq 4); Detail = "hard-linked of 4 sampled: $linked (installer falls back to copies on non-NTFS)" }
+}
+Check 'release: portable.ps1 builds bin\ with links and changes no PATH' {
+    $dir = Join-Path $env:TEMP ('debcli_portable_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    try {
+        Copy-Item -LiteralPath (Join-Path $repo 'rs\target\release\debcli.exe') -Destination $dir
+        Copy-Item -LiteralPath (Join-Path $repo 'portable.ps1') -Destination $dir
+        $pathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $out = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $dir 'portable.ps1') 2>&1
+        $pathAfter = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $entries = @(Get-ChildItem -LiteralPath (Join-Path $dir 'bin') -Filter '*.exe').Count
+        $ipOk = (& (Join-Path $dir 'bin\ip.exe') -4 r 2>$null | Measure-Object).Count -gt 0
+        @{ Ok = ($LASTEXITCODE -eq 0 -and $entries -eq 23 -and $pathBefore -eq $pathAfter -and $ipOk); Detail = "entries=$entries pathUnchanged=$($pathBefore -eq $pathAfter) out=$($out -join ' | ')" }
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # ---------- cleanup ----------
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($victim -and -not $victim.HasExited) { Stop-Process -Id $victim.Id -Force -ErrorAction SilentlyContinue }
