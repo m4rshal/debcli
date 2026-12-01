@@ -1,0 +1,40 @@
+# Rust build output (any depth)
+target/
+
+# Release artifacts (portable zip, staging folders)
+dist/
+*.zip
+*.msi
+
+# Local, machine-specific and secret-bearing files
+config/*.local.json
+*.local.json
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+secrets.*
+.claude/
+.vscode/
+.idea/
+
+# Installer backups and generated profile copies
+backup/
+*.bak
+*.orig
+
+# Logs, traces and recordings that can contain personal data
+*.log
+*.etl
+*.evtx
+logs/
+qa/out/
+qa/logs/
+qa/tmp/
+
+# OS and editor clutter
+Thumbs.db
+desktop.ini
+*.swp
+*~

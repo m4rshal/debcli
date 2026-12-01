@@ -1,0 +1,6 @@
+Installed apps:
+
+Name   Version  Source Updated             Info
+----   -------  ------ -------             ----
+git    2.47.1.2 main   2026-12-01 12:17:41
+jq     1.7.1    main   2026-12-01 12:17:41

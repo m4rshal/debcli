@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "aliasOverrides": {
+    "ls": "ls.exe",
+    "cat": "cat.exe",
+    "pwd": "pwd.exe",
+    "wget": "wget.exe",
+    "curl": "curl.exe",
+    "ps": "ps.exe",
+    "kill": "kill.exe"
+  }
+}

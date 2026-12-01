@@ -1,0 +1,4 @@
+Name                        Id                  Version   Available Source
+------------------------------------------------------------------------------
+7-Zip 26.00 (x64)           7zip.7zip           26.00     26.06     winget
+Git                         Git.Git             2.56.1    2.57.0    winget

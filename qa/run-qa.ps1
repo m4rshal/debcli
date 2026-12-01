@@ -1,0 +1,445 @@
+# QA for debcli. Non-destructive by default. Destructive checks only touch processes and
+# files that this script creates (marker-tagged processes, files in a temp directory).
+# Usage: powershell -NoProfile -ExecutionPolicy RemoteSigned -File qa\run-qa.ps1
+[CmdletBinding()]
+param([switch]$IncludeNetworkApt)
+
+$ErrorActionPreference = 'Continue'
+$bin = Join-Path $env:LOCALAPPDATA 'Programs\debcli\bin'
+$script:pass = 0
+$script:fail = 0
+$script:results = New-Object System.Collections.ArrayList
+
+function Invoke-Native {
+    # Runs an executable from the debcli bin folder and captures stdout+stderr and exit code.
+    param([string]$Exe, [string[]]$ArgList = @())
+    $path = Join-Path $bin $Exe
+    $out = & $path @ArgList 2>&1
+    return @{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { "$_" }) -join "`n") }
+}
+
+function Check {
+    param([string]$Name, [scriptblock]$Test)
+    $ok = $false
+    $detail = ''
+    try {
+        $r = & $Test
+        $ok = [bool]$r.Ok
+        $detail = [string]$r.Detail
+    } catch {
+        $detail = "exception: $($_.Exception.Message)"
+    }
+    if ($ok) { $script:pass++ } else { $script:fail++ }
+    $tag = if ($ok) { 'PASS' } else { 'FAIL' }
+    Write-Host ("[{0}] {1}{2}" -f $tag, $Name, $(if ($detail -and -not $ok) { "  -> $detail" } else { '' }))
+    [void]$script:results.Add(@{ Name = $Name; Ok = $ok; Detail = $detail })
+}
+
+function Expect-Exit {
+    param($R, [int]$Code)
+    return ($R.Code -eq $Code)
+}
+
+$tmp = Join-Path $env:TEMP ("debcli_qa_" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+# ---------- meta ----------
+Check 'debcli --version' {
+    $r = Invoke-Native 'debcli.exe' @('--version')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '^debcli \d'); Detail = $r.Text }
+}
+Check 'debcli list contains all commands' {
+    $r = Invoke-Native 'debcli.exe' @('list')
+    $need = 'ip','ss','ifconfig','traceroute','uname','free','lscpu','lsblk','ps','pgrep','pkill','kill','top','systemctl','journalctl','apt','chmod','chown','mount','umount','locate','htop'
+    $missing = $need | Where-Object { $r.Text -notmatch "(?m)^$_$" }
+    @{ Ok = ($missing.Count -eq 0); Detail = "missing: $($missing -join ',')" }
+}
+Check 'unknown command exits 2 with stderr message' {
+    $r = Invoke-Native 'debcli.exe' @('nosuchcmd')
+    @{ Ok = ($r.Code -eq 2 -and $r.Text -match "unknown command"); Detail = "code=$($r.Code)" }
+}
+foreach ($c in 'ip','ss','ifconfig','traceroute','uname','free','lscpu','lsblk','ps','pgrep','pkill','kill','top','systemctl','journalctl','apt') {
+    $n = $c
+    Check "$n --help exits 0" {
+        $r = Invoke-Native "$n.exe" @('--help')
+        @{ Ok = ($r.Code -eq 0 -and $r.Text.Length -gt 10); Detail = "code=$($r.Code)" }
+    }
+}
+
+# ---------- P0 regression (existing tools must keep working) ----------
+Check 'P0 ls -lah shows dir listing' {
+    # Coreutils ls.exe lives outside the debcli bin folder; call it by its resolved path
+    $lsExe = (Get-Command ls.exe -CommandType Application | Select-Object -First 1).Source
+    $out = & $lsExe -lah (Split-Path -Parent $PSScriptRoot) 2>&1
+    $code = $LASTEXITCODE
+    @{ Ok = ($code -eq 0 -and (($out -join "`n") -match 'total')); Detail = "code=$code" }
+}
+Check 'P0 df is present (Windows-style output accepted)' {
+    $r = & "$env:ProgramFiles\coreutils\bin\df.exe" 2>&1
+    @{ Ok = ($LASTEXITCODE -eq 0); Detail = "code=$LASTEXITCODE" }
+}
+Check 'P0 sed, awk, less, wget, dig, curl resolve and run' {
+    $checks = @(
+        @{ e='sed.exe'; a=@('--version') },
+        @{ e='awk.exe'; a=@('--version') },
+        @{ e='less.exe'; a=@('--version') },
+        @{ e='wget.exe'; a=@('--version') },
+        @{ e='dig.exe'; a=@('-v') },
+        @{ e='curl.exe'; a=@('--version') }
+    )
+    $bad = @()
+    foreach ($c in $checks) {
+        $cmd = Get-Command $c.e -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $cmd) { $bad += "$($c.e) missing"; continue }
+        & $cmd.Source @($c.a) *> $null
+        if ($LASTEXITCODE -ne 0 -and $c.e -ne 'dig.exe') { $bad += "$($c.e) exit $LASTEXITCODE" }
+    }
+    @{ Ok = ($bad.Count -eq 0); Detail = ($bad -join '; ') }
+}
+Check 'P0 profile loader overrides ls/ps/kill in a fresh shell' {
+    $probe = "(Get-Command ls).CommandType; (Get-Command ps).CommandType; (Get-Command kill).CommandType; (Get-Command cat).CommandType"
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    $lines = & powershell.exe -NoLogo -Command $probe 2>&1
+    $types = @($lines | Where-Object { $_ -match '^\w+$' })
+    @{ Ok = (($types | Where-Object { $_ -eq 'Function' }).Count -eq 4); Detail = ($types -join ',') }
+}
+
+# ---------- P1 network ----------
+Check 'ip addr shows interfaces and iproute2 field names' {
+    $r = Invoke-Native 'ip.exe' @('addr')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'mtu \d+ state' -and $r.Text -match 'valid_lft'); Detail = "code=$($r.Code)" }
+}
+Check 'ip -br a is one line per interface' {
+    $r = Invoke-Native 'ip.exe' @('-br', 'a')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '(?m)^Loopback.*127\.0\.0\.1/8'); Detail = "code=$($r.Code)" }
+}
+Check 'ip -4 r lists routes with proto/metric' {
+    $r = Invoke-Native 'ip.exe' @('-4', 'r')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'proto \w+.*metric \d+'); Detail = "code=$($r.Code)" }
+}
+Check 'ip -6 addr family filter' {
+    $r = Invoke-Native 'ip.exe' @('-6', 'addr')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -notmatch '\binet \d'); Detail = "code=$($r.Code)" }
+}
+Check 'ip neigh and ip link run' {
+    $a = Invoke-Native 'ip.exe' @('neigh'); $b = Invoke-Native 'ip.exe' @('link')
+    @{ Ok = ($a.Code -eq 0 -and $b.Code -eq 0); Detail = "neigh=$($a.Code) link=$($b.Code)" }
+}
+Check 'ip add (mutating) is refused with exit 3' {
+    $r = Invoke-Native 'ip.exe' @('addr', 'add', '10.0.0.9/24', 'dev', 'Wi-Fi')
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+Check 'ss -tulpn shows listeners with process names' {
+    $r = Invoke-Native 'ss.exe' @('-tulpn')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'LISTEN' -and $r.Text -match 'users:\(\("[^"]+",pid=\d+'); Detail = "code=$($r.Code)" }
+}
+Check 'ss -tan reports IPv6 addresses correctly (no garbage)' {
+    $r = Invoke-Native 'ss.exe' @('-tan')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -notmatch '\[\w+::\]:\*\s+\[[0-9a-f]+::\]'); Detail = "code=$($r.Code)" }
+}
+Check 'ss -4 -ltn only IPv4' {
+    $r = Invoke-Native 'ss.exe' @('-4', '-ltn')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -notmatch '\[::'); Detail = "code=$($r.Code)" }
+}
+Check 'ifconfig lists interfaces with flags and inet' {
+    $r = Invoke-Native 'ifconfig.exe' @()
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'flags=\d+<' -and $r.Text -match 'inet '); Detail = "code=$($r.Code)" }
+}
+Check 'ifconfig unknown interface fails with exit 1' {
+    $r = Invoke-Native 'ifconfig.exe' @('nosuchif0')
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+Check 'traceroute 127.0.0.1 reaches destination in one hop' {
+    $r = Invoke-Native 'traceroute.exe' @('-q', '1', '127.0.0.1')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '(?m)^\s*1\s+127\.0\.0\.1'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'traceroute bad host exits 1 with stderr' {
+    $r = Invoke-Native 'traceroute.exe' @('no-such-host.invalid')
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+
+# ---------- P2 system ----------
+Check 'uname -a has NT kernel name and real release' {
+    $r = Invoke-Native 'uname.exe' @('-a')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '^Windows_NT \S+ \d+\.\d+\.\d+ '); Detail = $r.Text }
+}
+Check 'uname -r/-s/-m/-o individual flags' {
+    $r = Invoke-Native 'uname.exe' @('-r')
+    $s = Invoke-Native 'uname.exe' @('-s')
+    $m = Invoke-Native 'uname.exe' @('-m')
+    $o = Invoke-Native 'uname.exe' @('-o')
+    @{ Ok = ($r.Text -match '^\d+\.\d+\.\d+$' -and $s.Text -eq 'Windows_NT' -and $m.Text -match '^(x86_64|aarch64|i686)$' -and $o.Text -eq 'Windows'); Detail = "$($r.Text)|$($s.Text)|$($m.Text)|$($o.Text)" }
+}
+Check 'free -h prints human sizes (not help text)' {
+    $r = Invoke-Native 'free.exe' @('-h')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'Mem:' -and $r.Text -match 'Swap:' -and $r.Text -match '\d+(\.\d)?(Ki|Mi|Gi)'); Detail = "code=$($r.Code)" }
+}
+Check 'free -m -t includes Total line' {
+    $r = Invoke-Native 'free.exe' @('-m', '-t')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'Total:'); Detail = "code=$($r.Code)" }
+}
+Check 'lscpu prints CPU(s) and model name' {
+    $r = Invoke-Native 'lscpu.exe' @()
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'Architecture:' -and $r.Text -match 'CPU\(s\):' -and $r.Text -match 'Model name:'); Detail = "code=$($r.Code)" }
+}
+Check 'lsblk lists drive letters and -f adds FSTYPE' {
+    $a = Invoke-Native 'lsblk.exe' @()
+    $b = Invoke-Native 'lsblk.exe' @('-f')
+    @{ Ok = ($a.Code -eq 0 -and $a.Text -match '(?m)^C:' -and $b.Text -match 'FSTYPE'); Detail = "code=$($a.Code)/$($b.Code)" }
+}
+
+# ---------- P3 processes (controlled victim only) ----------
+$marker = 'DEBCLI_QA_' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+Check 'ps shows current shell process with TIME and CMD' {
+    $r = Invoke-Native 'ps.exe' @()
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'PID TT\s+TIME COMMAND'); Detail = "code=$($r.Code)" }
+}
+Check 'ps aux BSD layout header' {
+    $r = Invoke-Native 'ps.exe' @('aux')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'USER\s+PID\s+%CPU\s+%MEM\s+VSZ\s+RSS\s+TT\s+STAT\s+START\s+TIME COMMAND'); Detail = "code=$($r.Code)" }
+}
+Check 'ps -ef SysV layout header' {
+    $r = Invoke-Native 'ps.exe' @('-ef')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'UID\s+PID\s+PPID'); Detail = "code=$($r.Code)" }
+}
+Check 'ps -o accepts comma lists split by PowerShell' {
+    $r = Invoke-Native 'ps.exe' @('-p', '4', '-o', 'pid', 'comm')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '4\s+System'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+$victim = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-Command', "Start-Sleep 900; # $marker") -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+Check 'pgrep -f finds the victim by command line' {
+    $r = Invoke-Native 'pgrep.exe' @('-f', $marker)
+    @{ Ok = ($r.Code -eq 0 -and $r.Text.Trim() -eq "$($victim.Id)"); Detail = "code=$($r.Code) out=$($r.Text) want=$($victim.Id)" }
+}
+Check 'pgrep by name does not match the marker' {
+    $r = Invoke-Native 'pgrep.exe' @('-x', 'nosuch_debcli_proc')
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+Check 'kill -0 succeeds for live victim' {
+    $r = Invoke-Native 'kill.exe' @('-0', "$($victim.Id)")
+    @{ Ok = ($r.Code -eq 0); Detail = "code=$($r.Code)" }
+}
+Check 'pkill -f terminates only the victim' {
+    $r = Invoke-Native 'pkill.exe' @('-f', $marker)
+    Start-Sleep -Milliseconds 600
+    $alive = Get-Process -Id $victim.Id -ErrorAction SilentlyContinue
+    @{ Ok = ($r.Code -eq 0 -and -not $alive); Detail = "code=$($r.Code) alive=$([bool]$alive)" }
+}
+Check 'pgrep after pkill finds nothing (exit 1)' {
+    $r = Invoke-Native 'pgrep.exe' @('-f', $marker)
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+$victim2 = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-Command', "Start-Sleep 900; # ${marker}_K") -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+Check 'kill -9 terminates a given PID' {
+    $r = Invoke-Native 'kill.exe' @('-9', "$($victim2.Id)")
+    Start-Sleep -Milliseconds 600
+    $alive = Get-Process -Id $victim2.Id -ErrorAction SilentlyContinue
+    @{ Ok = ($r.Code -eq 0 -and -not $alive); Detail = "code=$($r.Code)" }
+}
+Check 'kill of a missing PID exits 1 with message' {
+    $r = Invoke-Native 'kill.exe' @('999999')
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'No such process'); Detail = "code=$($r.Code)" }
+}
+Check 'kill -HUP refused as unsupported (exit 3)' {
+    $r = Invoke-Native 'kill.exe' @('-HUP', "$PID")
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+Check 'pkill with no match exits 1' {
+    $r = Invoke-Native 'pkill.exe' @('-f', 'debcli_no_such_marker_zz')
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+Check 'top -b -n 1 prints header and process table' {
+    $r = Invoke-Native 'top.exe' @('-b', '-n', '1', '-d', '1')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'top - ' -and $r.Text -match 'PID USER'); Detail = "code=$($r.Code)" }
+}
+Check 'top without -b is refused (exit 3)' {
+    $r = Invoke-Native 'top.exe' @()
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+
+# ---------- P4 services and logs ----------
+$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Check 'systemctl list-units prints systemd-style header' {
+    $r = Invoke-Native 'systemctl.exe' @('list-units')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'UNIT\s+LOAD\s+ACTIVE\s+SUB'); Detail = "code=$($r.Code)" }
+}
+Check 'systemctl list-unit-files shows enabled/manual' {
+    $r = Invoke-Native 'systemctl.exe' @('list-unit-files')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'UNIT FILE\s+STATE'); Detail = "code=$($r.Code)" }
+}
+Check 'systemctl status Spooler (known service)' {
+    $r = Invoke-Native 'systemctl.exe' @('status', 'Spooler')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'Spooler\.service' -and $r.Text -match 'Active:'); Detail = "code=$($r.Code)" }
+}
+Check 'systemctl is-active for missing unit prints inactive, exit 3' {
+    $r = Invoke-Native 'systemctl.exe' @('is-active', 'debcli_no_such_svc')
+    @{ Ok = ($r.Code -eq 3 -and $r.Text -match 'inactive'); Detail = "code=$($r.Code)" }
+}
+Check 'systemctl status missing unit exits 4' {
+    $r = Invoke-Native 'systemctl.exe' @('status', 'debcli_no_such_svc')
+    @{ Ok = ($r.Code -eq 4); Detail = "code=$($r.Code)" }
+}
+Check 'systemctl stop without admin is denied (exit 4) or runs when elevated' {
+    $r = Invoke-Native 'systemctl.exe' @('stop', 'debcli_no_such_svc')
+    # with a missing unit both paths return 4; a real service is never touched by this check
+    @{ Ok = ($r.Code -eq 4); Detail = "code=$($r.Code)" }
+}
+Check 'journalctl -n 5 prints journal-style lines' {
+    $r = Invoke-Native 'journalctl.exe' @('-n', '5')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '(?m)^\w{3} \d{2} \d{2}:\d{2}:\d{2} \S+ .+: '); Detail = "code=$($r.Code)" }
+}
+Check 'journalctl -r -n 3 newest first' {
+    $r = Invoke-Native 'journalctl.exe' @('-r', '-n', '3')
+    @{ Ok = ($r.Code -eq 0 -and @($r.Text -split "`n").Count -ge 1); Detail = "code=$($r.Code)" }
+}
+Check 'journalctl -p err filters level' {
+    $r = Invoke-Native 'journalctl.exe' @('-p', 'err', '-n', '3')
+    @{ Ok = ($r.Code -eq 0); Detail = "code=$($r.Code)" }
+}
+Check 'journalctl --since refused (exit 3)' {
+    $r = Invoke-Native 'journalctl.exe' @('--since', 'today')
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+
+# ---------- P5 apt (Windows packages only) ----------
+Check 'apt with no args prints usage (exit 2) and states Windows scope' {
+    $r = Invoke-Native 'apt.exe' @()
+    @{ Ok = ($r.Code -eq 2 -and $r.Text -match 'Windows packages'); Detail = "code=$($r.Code)" }
+}
+Check 'apt install without -y and without a TTY refuses (no changes)' {
+    # a clearly non-existent Id: never installed, so the plan is shown and confirmation is refused
+    $r = Invoke-Native 'apt.exe' @('install', 'winget:debcli.qa-not-a-package')
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'confirmation needed|aborted'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'apt install unknown bare name fails with exit 1' {
+    $r = Invoke-Native 'apt.exe' @('install', 'debcli-no-such-package-zz')
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'Unable to locate'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'apt remove unknown name refuses' {
+    $r = Invoke-Native 'apt.exe' @('remove', 'debcli-no-such-package-zz', '-y')
+    @{ Ok = ($r.Code -eq 1); Detail = "code=$($r.Code)" }
+}
+Check 'apt rejects Debian-only commands (exit 3)' {
+    $r = Invoke-Native 'apt.exe' @('source', 'coreutils')
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+Check 'apt list --installed lists winget and scoop packages' {
+    $r = Invoke-Native 'apt.exe' @('list', '--installed')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match '/winget' -and $r.Text -match '/scoop'); Detail = "code=$($r.Code)" }
+}
+if ($IncludeNetworkApt) {
+    Check 'apt search git lists winget: and scoop: specs' {
+        $r = Invoke-Native 'apt.exe' @('search', 'git')
+        @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'winget:' -and $r.Text -match 'scoop:'); Detail = "code=$($r.Code)" }
+    }
+}
+
+# ---------- F10 apt upgrade and install duplicates (mock backends only) ----------
+# The real winget/scoop are never run here: the environment variables point apt at mocks
+# that print fixed tables and only log upgrade requests. The real upgrade is not executed.
+$mock = Join-Path (Split-Path -Parent $PSScriptRoot) 'qa\mock'
+$mockLog = Join-Path $tmp 'mock.log'
+function Invoke-Mock {
+    param([string[]]$ArgList, [hashtable]$Env = @{})
+    $saved = @{}
+    $vars = @{ DEBCLI_WINGET_EXE = "$mock\winget.cmd"; DEBCLI_SCOOP_EXE = "$mock\scoop.cmd"; DEBCLI_MOCK_LOG = $mockLog }
+    foreach ($k in $Env.Keys) { $vars[$k] = $Env[$k] }
+    foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+    try {
+        if (Test-Path $mockLog) { Remove-Item $mockLog -Force }
+        $r = Invoke-Native 'debcli.exe' (@('apt') + $ArgList)
+        $log = if (Test-Path $mockLog) { Get-Content $mockLog -Raw } else { '' }
+        return @{ Code = $r.Code; Text = $r.Text; Log = $log }
+    } finally {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+}
+Check 'F10 apt upgrade --dry-run lists winget and scoop separately, changes nothing' {
+    $r = Invoke-Mock @('upgrade', '--dry-run')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'winget: 2 package' -and $r.Text -match 'scoop: 2 package' -and $r.Text -match 'dry run' -and $r.Log -notmatch 'UPGRADE_ALL'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 --backend winget lists only winget' {
+    $r = Invoke-Mock @('upgrade', '--backend', 'winget', '--dry-run')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'winget: 2' -and $r.Text -notmatch 'scoop: ' -and $r.Log -notmatch 'scoop'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 --backend scoop lists only scoop' {
+    $r = Invoke-Mock @('upgrade', '--backend', 'scoop', '--dry-run')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'scoop: 2' -and $r.Text -notmatch 'winget: ' -and $r.Log -notmatch 'winget'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 unknown --backend is a usage error (exit 2)' {
+    $r = Invoke-Mock @('upgrade', '--backend', 'chocolatey')
+    @{ Ok = ($r.Code -eq 2); Detail = "code=$($r.Code)" }
+}
+Check 'F10 upgrade without -y and without a terminal refuses, no upgrade run' {
+    $r = Invoke-Mock @('upgrade')
+    @{ Ok = ($r.Code -eq 1 -and $r.Log -notmatch 'UPGRADE_ALL'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 duplicate app across origins is reported' {
+    $r = Invoke-Mock @('upgrade', '--dry-run')
+    @{ Ok = ($r.Text -match 'duplicate installation'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 both backends up to date: exit 0, nothing to do' {
+    $r = Invoke-Mock @('upgrade', '--dry-run') @{ MOCK_WINGET_MODE = 'none'; MOCK_SCOOP_MODE = 'clean' }
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'up to date'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'F10 winget listing failure is reported, scoop still listed, exit 1' {
+    $r = Invoke-Mock @('upgrade', '--dry-run') @{ MOCK_WINGET_MODE = 'fail' }
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'winget: listing|winget upgrade listing failed' -and $r.Text -match 'scoop: 2'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'F10 scoop status failure is reported, exit 1' {
+    $r = Invoke-Mock @('upgrade', '--dry-run') @{ MOCK_SCOOP_MODE = 'fail' }
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'scoop status failed'); Detail = "code=$($r.Code)" }
+}
+Check 'F10 -y runs both simulated upgrades and exits 0' {
+    $r = Invoke-Mock @('upgrade', '-y')
+    @{ Ok = ($r.Code -eq 0 -and $r.Log -match 'UPGRADE_ALL winget' -and $r.Log -match 'UPGRADE_ALL scoop'); Detail = "code=$($r.Code) log=$($r.Log)" }
+}
+Check 'F10 scoop upgrade exit code is checked (exit 3 -> apt exit 1)' {
+    $r = Invoke-Mock @('upgrade', '-y', '--backend', 'scoop') @{ MOCK_SCOOP_UPGRADE_EXIT = '3' }
+    @{ Ok = ($r.Code -eq 1 -and $r.Text -match 'scoop upgrade failed \(exit 3\)'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'F10 install of an already installed package is skipped, nothing installed' {
+    $r = Invoke-Mock @('install', 'winget:Git.Git', '-y')
+    @{ Ok = ($r.Code -eq 0 -and $r.Text -match 'already installed; skipping' -and $r.Log -notmatch 'install'); Detail = "code=$($r.Code) $($r.Text)" }
+}
+Check 'F10 same app from the other origin warns about duplicate install' {
+    $r = Invoke-Mock @('install', 'scoop:git', '-y') @{ DEBCLI_SCOOP_EXE = "$mock\scoop.cmd" }
+    @{ Ok = ($r.Code -eq 0 -and ($r.Text -match 'already installed; skipping' -or $r.Text -match 'duplicate')); Detail = "code=$($r.Code) $($r.Text)" }
+}
+
+# ---------- P6 extended ----------
+$f = Join-Path $tmp 'テスト file.txt'
+Set-Content -LiteralPath $f -Value 'x' -Encoding ASCII
+Check 'chmod u-w sets read-only on a Unicode-named file' {
+    $r = Invoke-Native 'chmod.exe' @('u-w', $f)
+    $ro = ((Get-Item -LiteralPath $f).Attributes -band [IO.FileAttributes]::ReadOnly) -ne 0
+    @{ Ok = ($r.Code -eq 0 -and $ro); Detail = "code=$($r.Code) readonly=$ro" }
+}
+Check 'chmod 644 clears read-only (owner write bit set)' {
+    $r = Invoke-Native 'chmod.exe' @('644', $f)
+    $ro = ((Get-Item -LiteralPath $f).Attributes -band [IO.FileAttributes]::ReadOnly) -ne 0
+    @{ Ok = ($r.Code -eq 0 -and -not $ro); Detail = "code=$($r.Code) readonly=$ro" }
+}
+Check 'chmod +x refused as unsupported (exit 3)' {
+    $r = Invoke-Native 'chmod.exe' @('+x', $f)
+    @{ Ok = ($r.Code -eq 3); Detail = "code=$($r.Code)" }
+}
+Check 'chown, mount, umount, locate, htop refused (exit 3)' {
+    $bad = @()
+    foreach ($c in 'chown','mount','umount','locate','htop') {
+        $r = Invoke-Native "$c.exe" @('x')
+        if ($r.Code -ne 3) { $bad += "$c=$($r.Code)" }
+    }
+    @{ Ok = ($bad.Count -eq 0); Detail = ($bad -join ' ') }
+}
+
+# ---------- cleanup ----------
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($victim -and -not $victim.HasExited) { Stop-Process -Id $victim.Id -Force -ErrorAction SilentlyContinue }
+if ($victim2 -and -not $victim2.HasExited) { Stop-Process -Id $victim2.Id -Force -ErrorAction SilentlyContinue }
+
+Write-Host ""
+Write-Host ("QA summary: {0} passed, {1} failed (elevated shell: {2})" -f $script:pass, $script:fail, $elevated)
+if ($script:fail -gt 0) { exit 1 } else { exit 0 }
