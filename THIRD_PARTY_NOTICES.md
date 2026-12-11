@@ -1,44 +1,30 @@
-# Third-party notices
+# サードパーティ通知
 
-## Rust crates compiled into `debcli.exe`
+**日本語** | [English](THIRD_PARTY_NOTICES.en.md)
 
-Versions are those in `rs/Cargo.lock`. Each crate is distributed under the license shown; the
-full license texts are in the crate sources and are reproduced below by name.
+## debcli.exeに組み込まれるRustクレート
 
-| Crate | Version | License | Use |
+バージョンはrs/Cargo.lockに基づきます。各ライセンスの正式な文面はクレートのソースを参照してください。
+
+| クレート | バージョン | ライセンス | 用途 |
 |---|---|---|---|
-| regex | 1.13.2 | MIT OR Apache-2.0 | pattern matching (pgrep, pkill) |
-| regex-automata | 0.4.19 | MIT OR Apache-2.0 | regex engine (transitive) |
-| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | regex parser (transitive) |
-| aho-corasick | 1.1.5 | Unlicense OR MIT | string search (transitive) |
-| memchr | 2.8.3 | Unlicense OR MIT | byte search (transitive) |
-| windows-sys | 0.101.0 | MIT OR Apache-2.0 | Win32 API bindings |
-| windows-link | 0.101.0 | MIT OR Apache-2.0 | link helper for windows-sys |
-| unicode-width | 0.2.3 | MIT OR Apache-2.0 | terminal display width for table columns |
+| regex | 1.13.2 | MIT OR Apache-2.0 | パターン照合 |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | 正規表現エンジン（間接依存） |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | 正規表現解析（間接依存） |
+| aho-corasick | 1.1.5 | Unlicense OR MIT | 文字列検索（間接依存） |
+| memchr | 2.8.3 | Unlicense OR MIT | バイト検索（間接依存） |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 | Win32 APIバインディング |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | リンク補助 |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | 端末の表示幅計算 |
 
-Where a crate offers a choice of licenses, debcli uses it under the license shown above. The
-MIT license texts are in each crate's `LICENSE-MIT` (or `license-mit`) file; the Apache-2.0 texts
-are in `LICENSE-APACHE` (or `license-apache-2.0`); the Unlicense text is in `COPYING` for
-aho-corasick and memchr.
+MITの文面はLICENSE-MITまたはlicense-mit、Apache-2.0はLICENSE-APACHEまたはlicense-apache-2.0、aho-corasickとmemchrのUnlicenseはCOPYINGにあります。
 
-## Tools used at run time but not included in the package
+## 実行時に利用する外部ツール
 
-These are installed separately (through Scoop, WinGet or Windows itself) and are **not**
-redistributed with debcli. Their licenses apply to those installed copies:
+Microsoft Coreutils、Scoopのsed/gawk/wget（GNU GPL）、less、bind（MPL-2.0）、cacert（MPL-2.0）、Windows標準curl、winget、Scoopは別途インストールされ、debcliには再配布されません。正式なライセンス条件は各上流プロジェクトを参照してください。
 
-- Microsoft Coreutils (`ls`, `grep`, `df`, … in `C:\Program Files\coreutils\bin`).
-- Scoop packages `sed` and `gawk` (GNU, GPL), `wget` (GNU, GPL), `less`, `bind` (BIND, MPL-2.0),
-  `cacert` (Mozilla CA bundle, MPL-2.0).
-- `curl.exe` shipped with Windows.
-- winget and Scoop themselves, used by `apt`.
+## Windowsシステムライブラリ
 
-Check the upstream projects for the authoritative license terms of these tools.
+kernel32、advapi32、iphlpapi、ws2_32、psapi、wevtapi、ntdll、bcryptprimitives、api-ms-win-core-*はWindowsの一部であり、再配布しません。Cランタイムは静的リンクされるためVisual C++ランタイムDLLは不要です。
 
-## Windows system libraries
-
-The binary imports Windows system DLLs only (kernel32, advapi32, iphlpapi, ws2_32, psapi,
-wevtapi, ntdll, bcryptprimitives, api-ms-win-core-*). They are part of Windows and are not
-redistributed.
-
-The C runtime is linked statically (`rs/.cargo/config.toml`), so no Visual C++ runtime DLL is
-required.
+本資料は説明の日本語版です。ライセンスの正式な文面は変更しません。
