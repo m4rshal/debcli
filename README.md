@@ -1,101 +1,102 @@
 # debcli 0.1.0
 
-Linux-compatible CLI commands for native Windows: no WSL, no VM, no Linux kernel.
-One Rust multicall binary (`debcli.exe`) provides `ip`, `ss`, `ps`, `systemctl`, `apt`, … as
-per-command entries. Existing tools (Microsoft Coreutils, Scoop `sed`/`gawk`/`less`/`wget`/`bind`,
-the System32 `curl`) are kept as they are.
+**日本語** | [English](README.en.md)
 
-- **What each command does and where it differs from Linux:** `COMPATIBILITY.md`
-- **How it is built:** `ARCHITECTURE.md`
-- **How it is verified:** `QA.md`
-- **Changes:** `CHANGELOG.md`
-- **Licence:** `LICENSE` (MIT). Third-party notices: `THIRD_PARTY_NOTICES.md`
+WSL・仮想マシン・Linuxカーネルを必要とせず、Windowsネイティブ環境でLinux互換のCLIコマンドを利用するためのツールです。
 
-## Two ways to use it
+Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`、`ps`、`systemctl`、`apt` などを提供します。Microsoft Coreutils、Scoopの `sed` / `gawk` / `less` / `wget` / `bind`、Windows標準の `curl` は既存ツールをそのまま利用します。
 
-| | Installed (`install.ps1`) | Portable (`dist\debcli-0.1.0-portable.zip`) |
+## ドキュメント
+
+- [コマンド仕様・Linuxとの互換性](COMPATIBILITY.md)
+- [アーキテクチャ](ARCHITECTURE.md)
+- [品質保証・テスト](QA.md)
+- [変更履歴](CHANGELOG.md)
+- [ライセンス（MIT）](LICENSE) / [サードパーティ通知](THIRD_PARTY_NOTICES.md)
+
+日本語をドキュメントの主言語とし、英語版も提供します。コマンド名、オプション、CLI出力は原則として変更しません。
+
+## 利用方法
+
+| 項目 | インストール版 | ポータブル版 |
 |---|---|---|
-| Location | `%LOCALAPPDATA%\Programs\debcli\` | any folder you choose |
-| PowerShell profile | one managed block, reversible | not touched |
-| PATH | `bin` appended to the user PATH | not touched (optional `-AddToUserPath`) |
-| Aliases | `ls`, `cat`, `pwd`, `wget`, `curl`, `ps`, `kill` replaced in new shells | none |
-| Uninstall | `uninstall.ps1` | delete the folder |
+| 配置先 | `%LOCALAPPDATA%\Programs\debcli\` | 任意のフォルダー |
+| PowerShellプロファイル | 管理ブロックを追加（復元可能） | 変更なし |
+| PATH | ユーザーPATHの末尾にbinを追加 | 変更なし（任意で `-AddToUserPath`） |
+| エイリアス | 新しいシェルで ls、cat、pwd、wget、curl、ps、kill を置換 | 変更なし |
+| アンインストール | `uninstall.ps1` | フォルダーを削除 |
 
-Both use the same `debcli.exe`. Neither needs administrator rights.
+両方式とも同じ実行ファイルを使用し、インストール自体に管理者権限は不要です。
 
-## Repository layout
+## リポジトリ構成
 
-```
-debcli\
-  build.ps1            release build + unit tests
-  install.ps1          installs entries, profile block, PATH, config (idempotent)
-  update.ps1           rebuild, reinstall, update P0 Scoop packages
-  uninstall.ps1        removes profile block, PATH entry and program files (keeps backup\)
-  doctor.ps1           environment checks (exit 1 on FAIL)
-  package.ps1          release build + portable zip under dist\ (ignored by git)
-  portable.ps1         portable setup (hard links in bin\, no system changes)
-  lib\common.ps1       profile block / PATH / encoding helpers (Windows PowerShell 5.1)
-  share\debcli-compat.ps1   profile loader; applies aliasOverrides only
-  config\debcli.default.json
-  rs\                  Rust crate (edition 2024): windows-sys 0.101, regex
-  qa\run-qa.ps1        automated QA suite
-  qa\measure.ps1       size, start-up time, imported DLLs, installed footprint
-  qa\mock\             mock winget/scoop for apt QA
-  LICENSE, CHANGELOG.md, THIRD_PARTY_NOTICES.md, ARCHITECTURE.md, COMPATIBILITY.md, QA.md
-```
+| パス | 役割 |
+|---|---|
+| `build.ps1` | リリースビルドとユニットテスト |
+| `install.ps1` | コマンド、プロファイル、PATH、設定のインストール（冪等） |
+| `update.ps1` | 再ビルド・再インストール・P0 Scoopパッケージ更新 |
+| `uninstall.ps1` | 管理ブロック、PATH、プログラム削除（backupを保持） |
+| `doctor.ps1` | 環境診断（FAIL時は終了コード1） |
+| `package.ps1` | リリースビルドとdistへのZIP生成 |
+| `portable.ps1` | ポータブル版のセットアップ |
+| `lib/common.ps1` | プロファイル・PATH・文字コード処理（PowerShell 5.1） |
+| `share/debcli-compat.ps1` | プロファイルローダー（aliasOverridesのみ適用） |
+| `config/debcli.default.json` | 既定設定 |
+| `rs/` | Rustクレート（edition 2024、windows-sys 0.101、regex） |
+| `qa/run-qa.ps1` | 自動QA |
+| `qa/measure.ps1` | サイズ・起動時間・DLL・占有容量測定 |
+| `qa/mock/` | apt検証用winget/Scoopモック |
 
-## Build, install, verify
+## ビルド・インストール・検証
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File build.ps1
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File install.ps1
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File doctor.ps1
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File qa\run-qa.ps1            # -IncludeNetworkApt adds apt search
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File qa\run-qa.ps1
 ```
 
-Open a new terminal after installing: PATH and the profile are read at start-up.
+インストール後は新しいターミナルを開いてください。PATHとプロファイルは起動時に読み込まれます。ネットワーク経由のapt searchを検証する場合はQAに `-IncludeNetworkApt` を指定します。
 
-Portable:
+### ポータブル版
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File package.ps1               # writes dist\debcli-0.1.0-portable.zip
-# unzip it, then in that folder:
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File package.ps1
+# dist\debcli-0.1.0-portable.zip を展開し、そのフォルダーで実行
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File portable.ps1
 ```
 
-Remove the installed copy:
+### アンインストール
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File uninstall.ps1            # -RestoreBackup restores the last full profile backup
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File uninstall.ps1
 ```
 
-## Command entries
+`-RestoreBackup` を指定すると直近の完全なプロファイルバックアップを復元します。
 
-`debcli.exe` picks its command from its file name (`ip.exe` → `ip`), or from the first argument
-when run as `debcli.exe ip …`. The installer creates one hard link per command listed by
-`debcli.exe list` and records them in `share\commands.txt`. Entries for commands that no longer
-exist are removed on the next install.
+## コマンドの実行方式
 
-## Using apt
+実行ファイル名（`ip.exe` → `ip`）または `debcli.exe ip ...` の第一引数でコマンドを選択します。インストーラーは `debcli.exe list` に基づいてハードリンクを作成し、`share/commands.txt` に記録します。廃止されたコマンドは次回インストール時に削除します。
 
-`apt` manages Windows packages through winget and Scoop; it never installs Debian packages.
+## aptの利用
+
+`apt` はwingetとScoopを通じてWindowsパッケージを管理します。Debianパッケージをインストールする機能ではありません。
 
 ```text
-apt search git                              # shows winget:<Id> and scoop:<name>
-apt install winget:Git.Git                  # plan, then confirmation
-apt upgrade --dry-run                       # what each backend would upgrade, nothing changed
-apt upgrade --backend scoop                 # only Scoop (also: winget, all)
+apt search git
+apt install winget:Git.Git
+apt upgrade --dry-run
+apt upgrade --backend scoop
 apt remove scoop:git -y
 ```
 
-## Tests
+検索結果は `winget:<Id>` と `scoop:<name>` を区別します。変更操作では実行計画と確認が必要です。dry-runでは変更を行いません。
 
-- Unit tests: `cargo test` in `rs` (16 tests).
-- Lint: `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` in `rs`.
-- QA: `qa\run-qa.ps1` (110 checks, 111 with the optional network `apt search`; see `QA.md`). Process tests use only a process the script
-  starts itself. `apt upgrade` is tested against mock backends, so no real update runs.
+## テスト
 
-## Manual QA
+- ユニットテスト: `rs` 内で `cargo test`（16件）
+- 静的検査: `cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`
+- 自動QA: `qa/run-qa.ps1`（110項目、ネットワーク検索込み111項目）
+- プロセス操作はテスト自身が起動したプロセスのみを対象とします。apt upgradeはモックを使用し、実際の更新は行いません。
 
-Listed in `QA.md`: elevated service control, process ownership, real package changes, live
-journal, remote traceroute, PowerShell 7, and a fresh-terminal check.
+管理者権限でのサービス操作、プロセス所有者、実パッケージ変更、ライブイベントログ、リモートtraceroute、PowerShell 7、新規ターミナルの確認は [QA.md](QA.md) の手動QAを参照してください。
