@@ -1,123 +1,64 @@
-# Architecture
+# アーキテクチャ
 
-debcli is one native Windows executable, `debcli.exe`, that behaves as many Linux commands.
-The PowerShell layer only installs, configures and diagnoses it.
+**日本語** | [English](ARCHITECTURE.en.md)
 
-## Layers
+debcliは単一のWindowsネイティブ実行ファイルで複数のLinuxコマンドを提供します。PowerShell層はインストール、設定、診断を担当し、通常のコマンド実行はRust層がWin32 APIを直接呼び出します。
 
-```
-PowerShell layer (install / profile / doctor)      Native layer (debcli.exe)
--------------------------------------------        ---------------------------------------------
-install.ps1, uninstall.ps1, update.ps1             main.rs     argv[0] / subcommand dispatch
-doctor.ps1, build.ps1, package.ps1, portable.ps1   cmd/mod.rs  command table (name, entry, summary)
-lib/common.ps1   profile block, PATH, encoding     cmd/*.rs    one module per command
-share/debcli-compat.ps1   alias overrides          net.rs      IP Helper: adapters, routes, neighbours
-config/debcli.default.json                         procs.rs    toolhelp snapshot, per-process details
-                                                   util.rs     exit codes, UTF-16, sizes, handles
-```
+## レイヤーとディスパッチ
 
-## Dispatch
+| モジュール | 役割 |
+|---|---|
+| install/uninstall/update.ps1 | 配置・更新・削除 |
+| doctor/build/package/portable.ps1 | 診断・ビルド・配布 |
+| lib/common.ps1 | プロファイル、PATH、文字コード |
+| share/debcli-compat.ps1 | エイリアスの置換 |
+| main.rs | argv[0] またはサブコマンドによる選択 |
+| cmd/mod.rs | コマンド登録表 |
+| cmd/*.rs | 各コマンドの実装 |
+| net.rs / procs.rs / mem.rs / storage.rs | ネットワーク、プロセス、メモリ、ストレージ |
+| util.rs | 終了コード、UTF-16、サイズ、ハンドル、表の整形 |
 
-`main.rs` reads `argv[0]`. The file stem (lower-cased) selects the command:
+`ip.exe` または `debcli.exe ip ...` で同じ実装を呼び出します。`debcli.exe list` はインストーラーが利用するコマンド一覧です。登録表 `cmd::COMMANDS` の各関数は `fn(prog: &str, args: &[String]) -> i32` を持ちます。終了コードは0＝成功、1＝失敗または不一致、2＝用法エラー、3＝非対応、4＝管理者権限が必要またはユニットなし。閉じたstdoutパイプはpanic hookにより静かに終了します。
 
-- `ip.exe` → `ip`, run with the remaining arguments.
-- `debcli.exe ip …` → the first argument selects the command.
-- `debcli.exe list` prints the command names, which the installer uses to create one entry
-  per command.
+## Windows API
 
-`cmd::COMMANDS` is the single table of (name, entry point, summary). Each entry point has the
-signature `fn(prog: &str, args: &[String]) -> i32`, so every command reports its own name in
-messages and returns its own exit code.
+| 対象 | 主なAPI |
+|---|---|
+| アダプター・アドレス | GetAdaptersAddresses |
+| 経路・近隣 | GetIpForwardTable2、GetIpNetTable2、GetIpInterfaceEntry |
+| TCP/UDP | GetExtendedTcpTable、GetExtendedUdpTable |
+| ICMP | IcmpCreateFile、IcmpSendEcho |
+| プロセス | CreateToolhelp32Snapshot、OpenProcess、OpenProcessToken、GetProcessTimes、GetProcessMemoryInfo |
+| コマンドライン | NtQueryInformationProcess、ReadProcessMemory（PEB、x64同一ビット数） |
+| 強制終了 | TerminateProcess |
+| メモリ・CPU | GlobalMemoryStatusEx、GetPerformanceInfo、NtQuerySystemInformation、GetLogicalProcessorInformationEx |
+| NTバージョン | RtlGetVersion（GetProcAddress経由） |
+| ボリューム | GetLogicalDriveStringsW、GetDiskFreeSpaceExW、GetVolumeInformationW |
+| サービス | OpenSCManagerW、EnumServicesStatusExW、Start/Control/ChangeServiceConfig |
+| イベントログ | EvtQuery、EvtNext、EvtRender |
+| 読み取り専用属性 | GetFileAttributesW、SetFileAttributesW |
+| ディスク・パーティション | CreateFileW（照会専用）、DeviceIoControl、FindFirstVolume、GetVolumePathNamesForVolumeName |
 
-Exit codes are shared (`util.rs`): 0 ok, 1 failure or "no match", 2 usage, 3 unsupported on
-Windows, 4 needs administrator rights or the unit does not exist.
+Win32ハンドルはRAIIで解放し、ポインターは所有型に変換します。表の列幅はunicode-widthで計算し、2スペース以上の区切りを維持します。出力の切り詰めは行いません。
 
-A panic hook turns a closed stdout pipe (`ps | head`) into a quiet exit 0, as on Linux.
+## 出力方針
 
-## Windows API access
+データはstdout、エラーはstderr（prog: message）。Linuxと同じ列順・見出しを目指しますが、Windowsで取得できない値は捏造せず、0・-・? 等の扱いを互換性資料に記載します。色はsystemctl statusのコンソール出力に限り、NO_COLORを尊重します。
 
-Commands use the Win32 API directly through `windows-sys` (no PowerShell or external process in
-the normal path). Shared access patterns:
+## apt
 
-| Need | Module | APIs |
-|---|---|---|
-| adapters, addresses, MAC, MTU | `net.rs` | GetAdaptersAddresses |
-| routes, neighbours | `net.rs` | GetIpForwardTable2, GetIpNetTable2 |
-| TCP/UDP owner table | `cmd/ss.rs` | GetExtendedTcpTable, GetExtendedUdpTable (parsed as raw rows) |
-| ICMP hops | `cmd/traceroute.rs` | IcmpCreateFile, IcmpSendEcho |
-| process list | `procs.rs` | CreateToolhelp32Snapshot |
-| owner, CPU and memory per process | `procs.rs` | OpenProcess, OpenProcessToken, GetProcessTimes, GetProcessMemoryInfo |
-| command line of a process | `procs.rs` | NtQueryInformationProcess, ReadProcessMemory (PEB, x64 same-bitness) |
-| kill | `cmd/kill.rs` | TerminateProcess |
-| memory, CPU topology | `cmd/free.rs`, `cmd/lscpu.rs` | GlobalMemoryStatusEx, GetLogicalProcessorInformationEx |
-| NT version | `cmd/uname.rs` | RtlGetVersion (via GetProcAddress on ntdll) |
-| volumes | `cmd/lsblk.rs` | GetLogicalDriveStringsW, GetDiskFreeSpaceExW, GetVolumeInformationW |
-| services | `cmd/systemctl.rs` | OpenSCManagerW, EnumServicesStatusExW, Start/Control/ChangeServiceConfig |
-| event log | `cmd/journalctl.rs` | EvtQuery, EvtNext, EvtRender (XML) |
-| read-only attribute | `cmd/extended.rs` | GetFileAttributesW, SetFileAttributesW |
-| interface metric (route metric) | `net.rs` | GetIpInterfaceEntry (MIB_IPINTERFACE_ROW) |
-| memory and page files | `mem.rs` | GlobalMemoryStatusEx, GetPerformanceInfo, NtQuerySystemInformation(SystemPagefileInformation) |
-| disks, partitions, volumes | `storage.rs` | CreateFileW (query-only handles), DeviceIoControl: IOCTL_STORAGE_QUERY_PROPERTY, IOCTL_DISK_GET_LENGTH_INFO, IOCTL_DISK_GET_DRIVE_LAYOUT_EX (admin), IOCTL_DISK_GET_PARTITION_INFO_EX, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS; FindFirstVolume, GetVolumePathNamesForVolumeName |
+wingetとScoopを呼び出します。パッケージの出所を識別し、変更操作には計画表示と確認が必要です。DEBCLI_WINGET_EXE / DEBCLI_SCOOP_EXEでテスト用バックエンドを指定できます。.cmd/.batはcmd.exe経由で実行します。終了コードは個別に判定し、wingetの更新対象なしも成功として扱います。
 
-Table output: `util::render_table` / `util::render_rows` compute column widths from the content
-with terminal display width (unicode-width), separate columns by at least two spaces, and never
-truncate. `ss`, `ip -br`, and `lsblk` use it, so redirected output has the same layout as a console.
+## 配置とビルド
 
-Pointers from the Win32 API are wrapped in `util::Handle` (closed on drop) or converted to owned
-Rust values before use. `FFI` helpers that read tables document the layout they rely on.
+インストール先は %LOCALAPPDATA%/Programs/debcli。binには実行ファイルとハードリンク（不可ならコピー）、shareにはローダーとcommands.txt、configにはユーザー設定、backupには変更前のバックアップを保存します。管理ブロックは追加した改行を記録し、削除時に元のバイト列を復元します。PATHは末尾に追加します。
 
-## Output conventions
+ポータブルZIPはpackage.ps1で生成し、portable.ps1でbinを作ります。-AddToUserPathを指定しない限りプロファイル・レジストリ・PATHを変更しません。
 
-- Data goes to stdout; errors go to stderr as `prog: message`.
-- Layouts copy the Linux tool (column order, labels, headers). Where Windows lacks a value, the
-  column is `0`, `-` or `?` and the difference is recorded in `COMPATIBILITY.md`; a value is never
-  invented.
-- Colour is used only for `systemctl status` and only when stdout is a console and `NO_COLOR` is unset.
+リリースビルドはopt-level=3、fat LTO、codegen-units=1、strip=symbols、静的CRT。WindowsシステムDLLのみをインポートします。
 
-## apt: package backends
+## テスト
 
-`cmd/apt.rs` drives winget and Scoop, never Debian packages.
+cargo test、Clippy（警告をエラー扱い）、rustfmt、実環境QA、リリース測定の順に確認します。[QA](QA.md) を参照してください。
 
-- Specs carry their origin (`winget:Id`, `scoop:name`); a bare name must match one package.
-- Commands that change packages print a plan and need `-y` or an interactive `y`.
-- Backends can be replaced for tests: `DEBCLI_WINGET_EXE` and `DEBCLI_SCOOP_EXE` point at
-  executables (`.cmd`/`.bat` run through `cmd.exe`). The QA suite uses mocks in `qa/mock`.
-- Each backend's exit code is checked on its own (winget's "no applicable update" code counts as
-  success; Scoop uses 0).
-
-## Installed layout
-
-```
-%LOCALAPPDATA%\Programs\debcli\
-  bin\debcli.exe            the executable
-  bin\ip.exe, ss.exe, …     hard links to debcli.exe (copies if linking is not possible)
-  share\debcli-compat.ps1   profile loader (installer copies it)
-  share\commands.txt        command names installed (used for stale-entry cleanup)
-  config\debcli.json        user config (created once; missing keys are added on reinstall)
-  backup\                   timestamped copies of profiles and config before changes
-```
-
-The PowerShell profile gets one managed block (`# >>> debcli managed block >>>` …) that
-dot-sources the loader. The block records whether a separator line break was added, so
-removal restores the original bytes.
-
-User PATH gets `bin` appended, so existing tools keep precedence.
-
-## Portable layout
-
-`package.ps1` creates `dist\debcli-<version>-portable.zip` with `debcli.exe`, `portable.ps1`,
-`commands.txt`, the licence and notices. `portable.ps1` creates `bin\` with the hard links and
-does not touch the profile, the registry or PATH unless `-AddToUserPath` is given.
-
-## Build profile
-
-Release: `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`, and static C
-runtime (`rs/.cargo/config.toml`). The result imports only Windows system DLLs.
-
-## Testing layers
-
-1. Unit tests (`cargo test`): pure functions such as formatting, prefix maths, parsers and the
-   chmod mode grammar.
-2. Clippy with warnings denied and `rustfmt --check`.
-3. Automated QA (`qa/run-qa.ps1`): the installed binaries on the live system. See `QA.md`.
-4. Release measurements (`qa/measure.ps1`).
+APIの詳細な対応表は[英語版](ARCHITECTURE.en.md)も参照してください。
