@@ -27,21 +27,19 @@ Pin a version or skip the confirmation prompt (progress remains visible):
     & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
     & ([scriptblock]::Create($bootstrap)) -Silent
 
-WinGet publication is also being prepared. After approval:
+**Distribution of debcli through WinGet is frozen due to technical issues.** `winget install --id m4rshal.Debcli` is not currently available. Use the GitHub Release Setup executable or Bootstrap for installation.
 
-    winget install --id m4rshal.Debcli -e
-
-Bootstrap and WinGet manage debcli and its PowerShell integration only. Microsoft Coreutils and the Scoop P0 commands remain external dependencies; Setup does not install, update, or uninstall them.
+The WinGet backend used internally by the `apt` command is a separate feature and remains available. Setup does not automatically install, update, or uninstall Microsoft Coreutils or external Scoop dependencies.
 
 ## Two ways to use it
 
-| | Installed (WinGet / Setup / install.ps1) | Portable (dist\debcli-0.1.0-portable.zip) |
+| | Installed (Setup / install.ps1) | Portable (dist\debcli-0.1.0-portable.zip) |
 |---|---|---|
 | Location | `%LOCALAPPDATA%\Programs\debcli\` | any folder you choose |
 | PowerShell profile | one managed block, reversible | not touched |
 | PATH | `bin` appended to the user PATH | not touched (optional `-AddToUserPath`) |
 | Aliases | `ls`, `cat`, `pwd`, `wget`, `curl`, `ps`, `kill` replaced in new shells | none |
-| Uninstall | WinGet / Windows Settings / uninstall.ps1 | delete the folder |
+| Uninstall | Windows Settings / Setup CLI / uninstall.ps1 | delete the folder |
 
 Both use the same `debcli.exe`. Neither needs administrator rights.
 
@@ -57,7 +55,7 @@ debcli\
   package.ps1          portable ZIP + Setup EXE + SHA-256 under dist\ (ignored by git)
   build-setup.ps1      builds and tests the Rust Setup EXE
   installer/main.rs    Setup CLI, persistence and uninstall registration
-  winget/generate.ps1  generates and validates WinGet manifests
+  winget/generate.ps1  frozen; experimental WinGet distribution manifest generator
   portable.ps1         portable setup (hard links in bin\, no system changes)
   lib\common.ps1       profile block / PATH / encoding helpers (Windows PowerShell 5.1)
   share\debcli-compat.ps1   profile loader; applies aliasOverrides only
