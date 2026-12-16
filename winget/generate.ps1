@@ -83,7 +83,7 @@ ManifestVersion: 1.6.0
 $jaManifest = $jaManifest.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
 
 $enManifest = @'
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
 PackageIdentifier: m4rshal.Debcli
 PackageVersion: __VERSION__
 PackageLocale: en-US
@@ -105,7 +105,7 @@ Tags:
 - powershell
 - rust
 - windows
-ManifestType: defaultLocale
+ManifestType: locale
 ManifestVersion: 1.6.0
 '@
 $enManifest = $enManifest.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
