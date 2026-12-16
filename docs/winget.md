@@ -1,6 +1,6 @@
 # WinGet 配布
 
-パッケージ ID は m4rshal.Debcli です。公式 WinGet リポジトリへの提出前に、GitHub Release の Setup EXE と SHA-256 を確定してください。
+パッケージ ID は m4rshal.Debcli です。公式 WinGet リポジトリへの提出前に、GitHub Release の Setup EXE と SHA-256 を確定してください。タグ v* を push すると release.yml が Setup EXE・ポータブル ZIP・各 SHA-256 を GitHub Release に公開します。
 
 ## ビルドとマニフェスト生成
 
