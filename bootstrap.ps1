@@ -1,4 +1,7 @@
-﻿& {
+﻿$bootstrapVersion = $env:DEBCLI_BOOTSTRAP_VERSION
+$bootstrapQuiet = $env:DEBCLI_BOOTSTRAP_SILENT -eq '1'
+
+& {
     param([string]$RequestedVersion, [switch]$Quiet)
 
     $ErrorActionPreference = 'Stop'
@@ -139,4 +142,4 @@
         }
         [Net.ServicePointManager]::SecurityProtocol = $oldSecurityProtocol
     }
-} $env:DEBCLI_BOOTSTRAP_VERSION ($env:DEBCLI_BOOTSTRAP_SILENT -eq '1')
+} $bootstrapVersion $bootstrapQuiet
