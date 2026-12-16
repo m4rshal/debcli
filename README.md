@@ -24,7 +24,7 @@ GitHub Release 公開後は、PowerShell 5.1 以降で次の1行を実行する�
 
 Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し、現在のターミナル内でSetupを実行します。Setup本体は `%LOCALAPPDATA%\DebcliSetup` に永続配置され、debcli本体は `%LOCALAPPDATA%\Programs\debcli` に配置されます。管理者権限は不要です。
 
-`doctor.ps1` はCLIサブコマンドではなく、リポジトリに含まれる独立した環境診断スクリプトです。リポジトリのルートで `./doctor.ps1`（PowerShellでは ` .\doctor.ps1`）を実行してください。インストール済みCLIのコマンド一覧は `debcli list` で確認できます。
+`doctor.ps1` はCLIサブコマンドではなく、リポジトリに含まれる独立した環境診断スクリプトです。リポジトリのルートで `./doctor.ps1`（PowerShellでは `.\doctor.ps1`）を実行してください。インストール済みCLIのコマンド一覧は `debcli list` で確認できます。
 
 バージョン固定やサイレント実行もできます。
 
