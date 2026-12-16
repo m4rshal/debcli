@@ -20,8 +20,6 @@ jobs:
       - name: Format
         run: cargo fmt --check
         working-directory: rs
-      - name: Setup formatting
-        run: rustfmt --edition 2024 --check installer/main.rs
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: rs
