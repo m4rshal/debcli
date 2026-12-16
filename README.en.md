@@ -23,7 +23,7 @@ Until then, use the Setup EXE or portable ZIP attached to GitHub Releases. The W
 
 ## Two ways to use it
 
-| | Installed (`install.ps1`) | Portable (`dist\debcli-0.1.0-portable.zip`) |
+| | Installed (WinGet / Setup / install.ps1) | Portable (dist\debcli-0.1.0-portable.zip) |
 |---|---|---|
 | Location | `%LOCALAPPDATA%\Programs\debcli\` | any folder you choose |
 | PowerShell profile | one managed block, reversible | not touched |
@@ -42,7 +42,10 @@ debcli\
   update.ps1           rebuild, reinstall, update P0 Scoop packages
   uninstall.ps1        removes profile block, PATH entry and program files (keeps backup\)
   doctor.ps1           environment checks (exit 1 on FAIL)
-  package.ps1          release build + portable zip under dist\ (ignored by git)
+  package.ps1          portable ZIP + Setup EXE + SHA-256 under dist\ (ignored by git)
+  build-setup.ps1      builds and tests the Rust Setup EXE
+  installer/main.rs    Setup CLI, persistence and uninstall registration
+  winget/generate.ps1  generates and validates WinGet manifests
   portable.ps1         portable setup (hard links in bin\, no system changes)
   lib\common.ps1       profile block / PATH / encoding helpers (Windows PowerShell 5.1)
   share\debcli-compat.ps1   profile loader; applies aliasOverrides only
