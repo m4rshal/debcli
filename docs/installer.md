@@ -12,7 +12,7 @@ Setup は Rust 製の Windows x64 CLI です。Waymark と同じく、ユーザ�
 - uninstall --silent: Profile管理ブロック、User PATH、debcliプログラムファイルを削除
 - status: Setup登録と導入状態を表示
 
-通常実行では続行確認を表示します。WinGet向けの --silent は確認プロンプトだけを抑制し、進捗出力は維持します。
+通常実行では続行確認を表示します。`--silent` は確認プロンプトだけを抑制し、進捗出力は維持します。
 
 Setup は %LOCALAPPDATA%\DebcliSetup に永続配置されます。Windows の「インストールされているアプリ」からの削除は永続 Setup を使用します。アンインストール後も Setup、ユーザー設定、Profileバックアップは保持されます。
 
@@ -29,7 +29,7 @@ Setupは次の操作をRustで直接実行します。
 
 PowerShell.exe、pwsh.exe、install.ps1、uninstall.ps1をインストール処理のために起動しません。Profileはファイルとして直接更新します。Windowsのレジストリ操作にはreg.exeを使用しますが、出力はSetup内で処理し、別ウィンドウは開きません。
 
-WinGet経由ではScoop/Coreutilsの外部依存を導入・更新・削除しません。既存のScoopパッケージも変更しません。手動の install.ps1 は従来どおり利用できます。
+SetupはScoop/Coreutilsの外部依存を導入・更新・削除しません。既存のScoopパッケージも変更しません。手動の install.ps1 は従来どおり利用できます。WinGetによるdebcli本体の配布は技術上の課題により凍結中です。
 
 ## ビルド
 
@@ -50,7 +50,7 @@ Setupのユニットテスト、EXEビルド、起動確認、SHA-256生成を�
 1. ブランチを取得し、リポジトリルートで次を実行します。
 
        git fetch origin
-       git switch feat/winget-installer
+       git switch main
        .\package.ps1
 
 2. 新規導入と状態確認を実行します。
@@ -70,7 +70,7 @@ Setupのユニットテスト、EXEビルド、起動確認、SHA-256生成を�
 
 5. 新しいPowerShellでdebcliコマンドとPATHの登録が消え、既存Profileの管理ブロック外の内容が保持されていることを確認します。HKCUのアンインストール登録が消え、ユーザー設定・Profileバックアップ・%LOCALAPPDATA%\DebcliSetupは保持されます。
 
-確認項目: 新規導入、手動導入済み環境からの移行、同一バージョン再導入、更新、修復、アンインストール、既存Profile内容の保持、Scoopパッケージに変更がないこと。WinGet公式登録前のため、ここではSetup EXEを直接実行します。公式登録後は別途winget install / upgrade / uninstallを検証します。
+確認項目: 新規導入、手動導入済み環境からの移行、同一バージョン再導入、更新、修復、アンインストール、既存Profile内容の保持、Scoopパッケージに変更がないこと。WinGetによる配布は凍結中のため、Setup EXEを直接実行します。
 
 
 ## Bootstrap（ダウンロードからインストールまで）
@@ -93,7 +93,7 @@ Setup は自身を `%LOCALAPPDATA%\DebcliSetup` に永続配置し、debcli本�
 バージョン固定：
 
     $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
 
 確認プロンプトを省略（進捗出力は維持）：
 

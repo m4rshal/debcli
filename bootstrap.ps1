@@ -1,7 +1,6 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version,
+    [string]$TargetVersion,
     [switch]$Silent
 )
 
@@ -13,6 +12,10 @@ param(
     $workRoot = $null
 
     try {
+        if (-not [string]::IsNullOrWhiteSpace($RequestedVersion) -and
+            $RequestedVersion -notmatch '^\d+\.\d+\.\d+$') {
+            throw ('指定バージョンの形式が不正です: ' + $RequestedVersion + ' (例: 0.1.0)')
+        }
         if ($env:OS -ne 'Windows_NT') {
             throw 'debcli Bootstrap は Windows 専用です。'
         }
@@ -46,7 +49,10 @@ param(
         }
         catch {
             if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
-                throw '指定したバージョンのGitHub Releaseが見つかりません。Release公開後に再実行してください。'
+                if ([string]::IsNullOrWhiteSpace($RequestedVersion)) {
+                    throw 'GitHub Release がまだ公開されていません。初回Release公開後に再実行してください。'
+                }
+                throw "指定したバージョン v$RequestedVersion のGitHub Releaseが見つかりません。"
             }
             throw "GitHub Release の取得に失敗しました: $($_.Exception.Message)"
         }
@@ -139,4 +145,4 @@ param(
         }
         [Net.ServicePointManager]::SecurityProtocol = $oldSecurityProtocol
     }
-} $Version $Silent
+} $TargetVersion $Silent
