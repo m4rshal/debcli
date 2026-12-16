@@ -1,4 +1,3 @@
-﻿[CmdletBinding()]
 param(
     [string]$TargetVersion,
     [switch]$Silent
