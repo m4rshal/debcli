@@ -332,6 +332,17 @@ mod tests {
     }
 
     #[test]
+    fn staged_payload_is_complete_and_cleaned_up() {
+        let (guard, root) = stage_payload().unwrap();
+        for (relative, expected) in PAYLOAD {
+            assert_eq!(fs::read(root.join(relative)).unwrap(), expected);
+        }
+        let staged = root.clone();
+        drop(guard);
+        assert!(!staged.exists());
+    }
+
+    #[test]
     fn invalid_versions_are_rejected() {
         assert!(parse_version("0.1").is_err());
         assert!(parse_version("0.1.0.1").is_err());
