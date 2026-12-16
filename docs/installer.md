@@ -39,3 +39,32 @@ Setup のユニットテスト、EXE ビルド、起動確認、SHA-256 生成�
     .\build-setup.ps1 -SkipBuild
 
 は既存の rs/target/release/debcli.exe を使用します。
+
+## 実機QA
+
+初回のインストール試験は、既存のdebcli環境を壊さないようWindows 11 x64の使い捨てVMまたはテストユーザーで実施します。管理者権限は不要です。
+
+1. ブランチを取得し、リポジトリルートで次を実行します。
+
+       git fetch origin
+       git switch feat/winget-installer
+       .\package.ps1
+
+2. 新規導入と状態確認を実行します。
+
+       .\dist\Debcli-Setup-0.1.0-windows-x64.exe install
+       .\dist\Debcli-Setup-0.1.0-windows-x64.exe status
+       .\doctor.ps1
+
+3. 更新・修復を実行し、同じバージョンで再実行してもプロファイル管理ブロックやPATHが重複しないことを確認します。
+
+       .\dist\Debcli-Setup-0.1.0-windows-x64.exe update
+       .\dist\Debcli-Setup-0.1.0-windows-x64.exe repair
+
+4. Windowsの「インストールされているアプリ」に debcli が表示され、変更・修復ではなくアンインストールが起動することを確認します。続けて次を実行します。
+
+       .\dist\Debcli-Setup-0.1.0-windows-x64.exe uninstall
+
+5. 新しいPowerShellで、debcliコマンドとPATHの登録が消え、既存プロファイルの管理ブロック外の内容が保持されていることを確認します。HKCUのアンインストール登録が消え、プロファイルバックアップと %LOCALAPPDATA%\DebcliSetup は保持されます。
+
+確認項目: 新規導入、手動導入済み環境からの移行、同一バージョン再導入、更新、修復、アンインストール、既存プロファイル内容の保持、Scoopパッケージに変更がないこと。WinGet公式登録前のため、ここではSetup EXEを直接実行します。公式登録後は別途 winget install / upgrade / uninstall を検証します。
