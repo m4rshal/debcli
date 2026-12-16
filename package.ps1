@@ -1,4 +1,4 @@
-# Builds the release and creates the portable zip under dist\ (ignored by git).
+# Builds the portable ZIP, Setup EXE, and SHA-256 files under dist\ (ignored by git).
 # Installed and portable layouts are both documented in README.md.
 [CmdletBinding()]
 param([switch]$SkipBuild, [switch]$SkipSetup)
