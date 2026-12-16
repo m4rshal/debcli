@@ -32,6 +32,9 @@ jobs:
       - name: Setup install/update/repair/uninstall smoke test
         shell: pwsh
         run: .\qa\setup-smoke.ps1
+      - name: Bootstrap syntax and contract smoke test
+        shell: pwsh
+        run: .\qa\bootstrap-smoke.ps1
       - name: Generate WinGet manifests
         shell: pwsh
         run: |
