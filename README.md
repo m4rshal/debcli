@@ -26,9 +26,13 @@ Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し
 
 バージョン固定やサイレント実行もできます。
 
-    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
-    & ([scriptblock]::Create($bootstrap)) -Silent
+    $env:DEBCLI_BOOTSTRAP_VERSION = '0.1.0'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_VERSION
+
+    $env:DEBCLI_BOOTSTRAP_SILENT = '1'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_SILENT
 
 **WinGetによるdebcli本体の配布は技術上の課題により凍結中です。** 現時点では `winget install --id m4rshal.Debcli` は利用できません。通常の導入にはGitHub ReleasesのSetupまたはBootstrapを使用してください。
 
