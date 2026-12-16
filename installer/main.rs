@@ -94,7 +94,7 @@ fn set_value(name: &str, kind: &str, value: &str) -> Result<()> {
 #[cfg(windows)]
 fn validate_registration() -> Result<Option<String>> {
     if query_key()?.is_none() { return Ok(None); }
-    if query_value("WaymarkOwner")?.as_deref() == Some(OWNER) {
+    if query_value("DebcliOwner")?.as_deref() == Some(OWNER) {
         return Ok(query_value("DisplayVersion")?);
     }
     fail("m4rshal.Debcli の管理対象外の製品登録があります。")
@@ -102,13 +102,13 @@ fn validate_registration() -> Result<Option<String>> {
 
 #[cfg(windows)]
 fn register(setup_exe: &Path, install_root: &Path) -> Result<()> {
-    if let Some(owner) = query_value("WaymarkOwner")? {
+    if let Some(owner) = query_value("DebcliOwner")? {
         if owner != OWNER { return fail("管理対象外の製品登録があります。"); }
     }
     let exe = setup_exe.to_str().ok_or_else(|| io::Error::other("Setup のパスが不正です。"))?;
     let root = install_root.to_str().ok_or_else(|| io::Error::other("導入先のパスが不正です。"))?;
     for (name, value) in [
-        ("WaymarkOwner", OWNER),
+        ("DebcliOwner", OWNER),
         ("DisplayName", "debcli"),
         ("DisplayVersion", VERSION),
         ("Publisher", "m4rshal"),
@@ -126,7 +126,7 @@ fn register(setup_exe: &Path, install_root: &Path) -> Result<()> {
 #[cfg(windows)]
 fn unregister() -> Result<()> {
     if query_key()?.is_none() { return Ok(()); }
-    if query_value("WaymarkOwner")?.as_deref() != Some(OWNER) {
+    if query_value("DebcliOwner")?.as_deref() != Some(OWNER) {
         return fail("管理対象外の製品登録は削除しません。");
     }
     let out = reg_output(&["delete".into(), REG_KEY.into(), "/f".into(), "/reg:64".into()])?;
