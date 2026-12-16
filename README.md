@@ -27,7 +27,7 @@ Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し
 バージョン固定やサイレント実行もできます。
 
     $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
     & ([scriptblock]::Create($bootstrap)) -Silent
 
 WinGet 公式リポジトリへの登録も準備中です。公開後は次のコマンドも利用できます。
