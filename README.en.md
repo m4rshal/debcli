@@ -13,6 +13,14 @@ the System32 `curl`) are kept as they are.
 - **Changes:** `CHANGELOG.en.md`
 - **Licence:** `LICENSE` (MIT). Third-party notices: `THIRD_PARTY_NOTICES.en.md`
 
+## Installation
+
+WinGet publication is being prepared. After approval, install for the current user with:
+
+    winget install --id m4rshal.Debcli -e
+
+Until then, use the Setup EXE or portable ZIP attached to GitHub Releases. The WinGet package manages debcli itself and does not update or uninstall Scoop packages.
+
 ## Two ways to use it
 
 | | Installed (`install.ps1`) | Portable (`dist\debcli-0.1.0-portable.zip`) |
@@ -21,7 +29,7 @@ the System32 `curl`) are kept as they are.
 | PowerShell profile | one managed block, reversible | not touched |
 | PATH | `bin` appended to the user PATH | not touched (optional `-AddToUserPath`) |
 | Aliases | `ls`, `cat`, `pwd`, `wget`, `curl`, `ps`, `kill` replaced in new shells | none |
-| Uninstall | `uninstall.ps1` | delete the folder |
+| Uninstall | WinGet / Windows Settings / uninstall.ps1 | delete the folder |
 
 Both use the same `debcli.exe`. Neither needs administrator rights.
 
