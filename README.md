@@ -22,7 +22,7 @@ WinGet 公式リポジトリへの登録を準備中です。公開後は次の�
 
     winget install --id m4rshal.Debcli -e
 
-登録完了までは GitHub Releases の Setup EXE または従来の ZIP を使用してください。WinGet 版は debcli 本体と PowerShell 連携を管理し、Scoop パッケージ自体の更新・削除は行いません。
+登録完了までは GitHub Releases の Setup EXE または従来の ZIP を使用してください。WinGet 版は debcli 本体と PowerShell 連携のみを管理します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存のため自動導入せず、既存の Scoop パッケージも変更・削除しません。
 
 ## 利用方法
 
