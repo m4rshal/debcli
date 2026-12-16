@@ -33,11 +33,22 @@ jobs:
         shell: pwsh
         run: |
           $version = (cargo metadata --manifest-path .\rs\Cargo.toml --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq debcli | Select-Object -First 1 -ExpandProperty version
-          .\winget\generate.ps1 -Installer ".\dist\Debcli-Setup-$version-windows-x64.exe"
+          $validate = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+          if ($validate) {
+            .\winget\generate.ps1 -Installer ".\dist\Debcli-Setup-$version-windows-x64.exe" -Validate
+          } else {
+            Write-Warning "winget CLI is unavailable on this runner; manifest generation was checked."
+            .\winget\generate.ps1 -Installer ".\dist\Debcli-Setup-$version-windows-x64.exe"
+          }
+      - name: Package portable ZIP
+        shell: pwsh
+        run: .\package.ps1 -SkipBuild -SkipSetup
       - uses: actions/upload-artifact@v4
         with:
           name: debcli-windows-x64
           path: |
             dist/Debcli-Setup-*.exe
             dist/Debcli-Setup-*.exe.sha256
+            dist/debcli-*-portable.zip
+            dist/debcli-*-portable.zip.sha256
             dist/winget/**
