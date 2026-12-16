@@ -24,7 +24,7 @@ The Bootstrap downloads the Setup EXE and its SHA-256 sidecar, verifies the hash
 Pin a version or skip the confirmation prompt (progress remains visible):
 
     $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
     & ([scriptblock]::Create($bootstrap)) -Silent
 
 WinGet publication is also being prepared. After approval:
