@@ -49,7 +49,10 @@ param(
         }
         catch {
             if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
-                throw '指定したバージョンのGitHub Releaseが見つかりません。Release公開後に再実行してください。'
+                if ([string]::IsNullOrWhiteSpace($RequestedVersion)) {
+                    throw 'GitHub Release がまだ公開されていません。初回Release公開後に再実行してください。'
+                }
+                throw "指定したバージョン v$RequestedVersion のGitHub Releaseが見つかりません。"
             }
             throw "GitHub Release の取得に失敗しました: $($_.Exception.Message)"
         }
