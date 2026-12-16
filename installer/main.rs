@@ -151,41 +151,66 @@ fn is_reparse(meta: &fs::Metadata) -> bool {
 }
 
 #[cfg(windows)]
+fn checked_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if is_reparse(&meta) => fail(format!("再解析ポイントは使用できません: {}", path.display())),
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(windows)]
 fn persist_setup() -> Result<PathBuf> {
     let root = local_app_data()?.join("DebcliSetup");
     let marker = root.join(SETUP_MARKER);
-    if root.exists() {
-        let meta = fs::symlink_metadata(&root)?;
-        if !meta.is_dir() || is_reparse(&meta) {
-            return fail("Setup の配置先が通常のディレクトリではありません。");
+    match checked_metadata(&root)? {
+        Some(meta) => {
+            if !meta.is_dir() {
+                return fail("Setup の配置先が通常のディレクトリではありません。");
+            }
+            let marker_meta = checked_metadata(&marker)?
+                .ok_or_else(|| io::Error::other("Setup の所有マーカーがありません。"))?;
+            if !marker_meta.is_file() || fs::read(&marker)? != OWNER.as_bytes() {
+                return fail("管理対象外の DebcliSetup ディレクトリがあります。");
+            }
         }
-        let marker_meta = fs::symlink_metadata(&marker)
-            .map_err(|_| io::Error::other("Setup の所有マーカーがありません。"))?;
-        if !marker_meta.is_file() || is_reparse(&marker_meta) || fs::read(&marker)? != OWNER.as_bytes() {
-            return fail("管理対象外の DebcliSetup ディレクトリがあります。");
+        None => {
+            fs::create_dir(&root)?;
+            fs::write(&marker, OWNER.as_bytes())?;
         }
-    } else {
-        fs::create_dir(&root)?;
-        fs::write(&marker, OWNER.as_bytes())?;
     }
 
     let bytes = fs::read(std::env::current_exe()?)?;
     let mut dest = root.join(format!("Debcli-Setup-{VERSION}-windows-x64.exe"));
     let mut suffix = 0u32;
     loop {
-        if !dest.exists() {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&dest)?;
-            if let Err(error) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
-                drop(file);
-                let _ = fs::remove_file(&dest);
-                return Err(error.into());
+        match checked_metadata(&dest)? {
+            Some(meta) => {
+                if !meta.is_file() {
+                    return fail("Setup の配置先がファイルではありません。");
+                }
+                if fs::read(&dest)? == bytes {
+                    break;
+                }
+                suffix = suffix.checked_add(1).ok_or_else(|| io::Error::other("Setup の配置名を確保できません。"))?;
+                dest = root.join(format!("Debcli-Setup-{VERSION}-{suffix}-windows-x64.exe"));
             }
-            break;
+            None => {
+                match OpenOptions::new().write(true).create_new(true).open(&dest) {
+                    Ok(mut file) => {
+                        if let Err(error) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+                            drop(file);
+                            let _ = fs::remove_file(&dest);
+                            return Err(error.into());
+                        }
+                        break;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
         }
-        if !dest.is_file() { return fail("Setup の配置先がファイルではありません。"); }
-        if fs::read(&dest)? == bytes { break; }
-        suffix = suffix.checked_add(1).ok_or_else(|| io::Error::other("Setup の配置名を確保できません。"))?;
-        dest = root.join(format!("Debcli-Setup-{VERSION}-{suffix}-windows-x64.exe"));
     }
     Ok(dest)
 }
