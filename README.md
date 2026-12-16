@@ -30,11 +30,9 @@ Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し
     & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
     & ([scriptblock]::Create($bootstrap)) -Silent
 
-WinGet 公式リポジトリへの登録も準備中です。公開後は次のコマンドも利用できます。
+**WinGetによるdebcli本体の配布は技術上の課題により凍結中です。** 現時点では `winget install --id m4rshal.Debcli` は利用できません。通常の導入にはGitHub ReleasesのSetupまたはBootstrapを使用してください。
 
-    winget install --id m4rshal.Debcli -e
-
-Bootstrap / WinGet 版は debcli 本体と PowerShell 連携のみを管理します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存のため自動導入せず、既存の Scoop パッケージも変更・削除しません。
+なお、`apt` コマンド内部のWinGetバックエンドは別機能であり、引き続き利用できます。SetupはMicrosoft CoreutilsやScoopの外部依存を自動導入・更新・削除しません。既存のScoopパッケージも変更しません。
 
 ## 利用方法
 
@@ -44,7 +42,7 @@ Bootstrap / WinGet 版は debcli 本体と PowerShell 連携のみを管理し�
 | PowerShellプロファイル | 管理ブロックを追加（復元可能） | 変更なし |
 | PATH | ユーザーPATHの末尾にbinを追加 | 変更なし（任意で `-AddToUserPath`） |
 | エイリアス | 新しいシェルで ls、cat、pwd、wget、curl、ps、kill を置換 | 変更なし |
-| アンインストール | WinGet / Windows 設定 / `uninstall.ps1` | フォルダーを削除 |
+| アンインストール | Windows 設定 / Setup CLI / `uninstall.ps1` | フォルダーを削除 |
 
 両方式とも同じ実行ファイルを使用し、インストール自体に管理者権限は不要です。
 
@@ -61,7 +59,7 @@ Bootstrap / WinGet 版は debcli 本体と PowerShell 連携のみを管理し�
 | `build-setup.ps1` | Rust製Setup EXEのビルド・テスト |
 | `bootstrap.ps1` | GitHub ReleaseからSetup取得・SHA-256検証・実行 |
 | `installer/main.rs` | Setup CLI・永続化・アプリ登録 |
-| `winget/generate.ps1` | WinGetマニフェスト生成・検証 |
+| `winget/generate.ps1` | WinGet配布検討用（凍結中・未サポート） |
 | `portable.ps1` | ポータブル版のセットアップ |
 | `lib/common.ps1` | プロファイル・PATH・文字コード処理（PowerShell 5.1） |
 | `share/debcli-compat.ps1` | プロファイルローダー（aliasOverridesのみ適用） |
