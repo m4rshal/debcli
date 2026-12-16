@@ -1,7 +1,7 @@
 # Builds the release and creates the portable zip under dist\ (ignored by git).
 # Installed and portable layouts are both documented in README.md.
 [CmdletBinding()]
-param([switch]$SkipBuild)
+param([switch]$SkipBuild, [switch]$SkipSetup)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 if (-not $SkipBuild) { & (Join-Path $root 'build.ps1') }
@@ -22,3 +22,6 @@ if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
 $size = (Get-Item -LiteralPath $zip).Length
 Write-Host ("[ok] {0} ({1:N0} bytes)" -f $zip, $size)
+if (-not $SkipSetup) {
+    & (Join-Path $root 'build-setup.ps1') -SkipBuild
+}

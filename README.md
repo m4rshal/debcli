@@ -16,6 +16,14 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 
 日本語をドキュメントの主言語とし、英語版も提供します。コマンド名、オプション、CLI出力は原則として変更しません。
 
+## インストール
+
+WinGet 公式リポジトリへの登録を準備中です。公開後は次のコマンドでユーザー単位に導入できます。
+
+    winget install --id m4rshal.Debcli -e
+
+登録完了までは GitHub Releases の Setup EXE または従来の ZIP を使用してください。WinGet 版は debcli 本体と PowerShell 連携を管理し、Scoop パッケージ自体の更新・削除は行いません。
+
 ## 利用方法
 
 | 項目 | インストール版 | ポータブル版 |
@@ -37,7 +45,10 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 | `update.ps1` | 再ビルド・再インストール・P0 Scoopパッケージ更新 |
 | `uninstall.ps1` | 管理ブロック、PATH、プログラム削除（backupを保持） |
 | `doctor.ps1` | 環境診断（FAIL時は終了コード1） |
-| `package.ps1` | リリースビルドとdistへのZIP生成 |
+| `package.ps1` | ポータブルZIP・Setup EXE・SHA-256生成 |
+| `build-setup.ps1` | Rust製Setup EXEのビルド・テスト |
+| `installer/main.rs` | Setup CLI・永続化・アプリ登録 |
+| `winget/generate.ps1` | WinGetマニフェスト生成・検証 |
 | `portable.ps1` | ポータブル版のセットアップ |
 | `lib/common.ps1` | プロファイル・PATH・文字コード処理（PowerShell 5.1） |
 | `share/debcli-compat.ps1` | プロファイルローダー（aliasOverridesのみ適用） |

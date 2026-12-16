@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipScoop,    # do not install missing P0 tools via Scoop
-    [switch]$SkipPath      # do not modify the user PATH
+    [switch]$SkipPath,     # do not modify the user PATH
+    [switch]$NoCompletionHint # suppress the source-tree doctor.ps1 hint for bundled Setup
 )
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
@@ -121,4 +122,5 @@ if (-not $SkipPath) {
 }
 
 Write-Host ""
-Write-Host "Done. Open a NEW PowerShell window, then run: powershell -File `"$src\doctor.ps1`""
+Write-Host "Done. Open a NEW PowerShell window."
+if (-not $NoCompletionHint) { Write-Host "Run doctor.ps1 from the source tree to verify the installation." }
