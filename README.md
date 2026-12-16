@@ -32,7 +32,7 @@ WinGet 公式リポジトリへの登録を準備中です。公開後は次の�
 | PowerShellプロファイル | 管理ブロックを追加（復元可能） | 変更なし |
 | PATH | ユーザーPATHの末尾にbinを追加 | 変更なし（任意で `-AddToUserPath`） |
 | エイリアス | 新しいシェルで ls、cat、pwd、wget、curl、ps、kill を置換 | 変更なし |
-| アンインストール | `uninstall.ps1` | フォルダーを削除 |
+| アンインストール | WinGet / Windows 設定 / `uninstall.ps1` | フォルダーを削除 |
 
 両方式とも同じ実行ファイルを使用し、インストール自体に管理者権限は不要です。
 
