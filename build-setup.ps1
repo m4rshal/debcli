@@ -25,9 +25,6 @@ if (-not $version) { throw 'debcli のバージョンを取得できません。
 
 $env:DEBCLI_SETUP_VERSION = $version
 $env:DEBCLI_SETUP_EXE = $exe
-$env:DEBCLI_INSTALL_PS1 = Join-Path $root 'install.ps1'
-$env:DEBCLI_UNINSTALL_PS1 = Join-Path $root 'uninstall.ps1'
-$env:DEBCLI_COMMON_PS1 = Join-Path $root 'lib\common.ps1'
 $env:DEBCLI_COMPAT_PS1 = Join-Path $root 'share\debcli-compat.ps1'
 $env:DEBCLI_DEFAULT_CONFIG = Join-Path $root 'config\debcli.default.json'
 
@@ -49,5 +46,5 @@ try {
     Set-Content -LiteralPath "$output.sha256" -Value "$hash  $name" -Encoding ASCII
     Write-Output $output
 } finally {
-    Remove-Item Env:DEBCLI_SETUP_VERSION,Env:DEBCLI_SETUP_EXE,Env:DEBCLI_INSTALL_PS1,Env:DEBCLI_UNINSTALL_PS1,Env:DEBCLI_COMMON_PS1,Env:DEBCLI_COMPAT_PS1,Env:DEBCLI_DEFAULT_CONFIG -ErrorAction SilentlyContinue
+    Remove-Item Env:DEBCLI_SETUP_VERSION,Env:DEBCLI_SETUP_EXE,Env:DEBCLI_COMPAT_PS1,Env:DEBCLI_DEFAULT_CONFIG -ErrorAction SilentlyContinue
 }
