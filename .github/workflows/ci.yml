@@ -35,6 +35,9 @@ jobs:
       - name: Bootstrap syntax and contract smoke test
         shell: pwsh
         run: .\qa\bootstrap-smoke.ps1
+      - name: Bootstrap Windows PowerShell 5.1 compatibility
+        shell: powershell
+        run: .\qa\bootstrap-smoke.ps1
       - name: Generate WinGet manifests
         shell: pwsh
         run: |
