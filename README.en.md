@@ -19,7 +19,7 @@ WinGet publication is being prepared. After approval, install for the current us
 
     winget install --id m4rshal.Debcli -e
 
-Until then, use the Setup EXE or portable ZIP attached to GitHub Releases. The WinGet package manages debcli itself and does not update or uninstall Scoop packages.
+Until then, use the Setup EXE or portable ZIP attached to GitHub Releases. The WinGet package manages debcli and its PowerShell integration only. Microsoft Coreutils and the Scoop P0 commands remain external dependencies; Setup does not install, update, or uninstall them.
 
 ## Two ways to use it
 
