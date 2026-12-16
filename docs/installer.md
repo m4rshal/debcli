@@ -24,7 +24,7 @@ Setup は一時ディレクトリに次のペイロードを展開し、Windows 
 - share/debcli-compat.ps1
 - config/debcli.default.json
 
-インストール時は -SkipScoop を指定します。WinGet が Scoop の外部パッケージを暗黙に導入・更新しないようにするためです。既存の Scoop パッケージは変更・削除しません。手動の install.ps1 は従来どおりの動作です。
+インストール時は -SkipScoop を指定します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存として扱い、Setup は導入・更新・削除しません。既存の Scoop パッケージも変更しません。手動の install.ps1 は従来どおりの動作です。
 
 PowerShell は -NoProfile -ExecutionPolicy RemoteSigned で起動します。これは子プロセスの実行ポリシーに限られ、ユーザーやマシンの永続設定は変更しません。グループポリシーで AllSigned が強制されている環境では、未署名スクリプトの実行が拒否される場合があります。ExecutionPolicy Bypass は使用しません。
 
