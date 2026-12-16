@@ -1,8 +1,5 @@
-﻿[CmdletBinding()]
-param(
-    [string]$TargetVersion,
-    [switch]$Silent
-)
+﻿$bootstrapVersion = $env:DEBCLI_BOOTSTRAP_VERSION
+$bootstrapQuiet = $env:DEBCLI_BOOTSTRAP_SILENT -eq '1'
 
 & {
     param([string]$RequestedVersion, [switch]$Quiet)
@@ -145,4 +142,4 @@ param(
         }
         [Net.ServicePointManager]::SecurityProtocol = $oldSecurityProtocol
     }
-} $TargetVersion $Silent
+} $bootstrapVersion $bootstrapQuiet

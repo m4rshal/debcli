@@ -12,32 +12,29 @@ if ($errors.Count -gt 0) {
 }
 
 $content = Get-Content -LiteralPath $path -Raw
-$parameterNames = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-if ($parameterNames -notcontains 'TargetVersion' -or $parameterNames -contains 'Version') {
-    throw "Bootstrap parameter names are unsafe for Invoke-Expression: $($parameterNames -join ', ')"
+if ($ast.ParamBlock) {
+    throw 'Bootstrap must not declare a script-level param block when executed through Invoke-Expression.'
 }
-foreach ($parameter in $ast.ParamBlock.Parameters) {
-    $unsafeAttributes = @($parameter.Attributes | Where-Object {
-        $_ -isnot [System.Management.Automation.Language.TypeConstraintAst]
-    })
-    if ($unsafeAttributes.Count -gt 0) {
-        throw "Bootstrap top-level parameter attributes can collide with caller-scope variables: $($parameter.Name.VariablePath.UserPath)"
-    }
+if ($content -match '(?m)^\s*\[CmdletBinding\(\)\]\s*$') {
+    throw 'Bootstrap must not use CmdletBinding when executed through Invoke-Expression.'
 }
-if ($content -match 'ValidatePattern') {
-    throw 'Bootstrap must validate the requested version inside its isolated execution scope.'
+if ($content -notmatch 'DEBCLI_BOOTSTRAP_VERSION' -or $content -notmatch 'DEBCLI_BOOTSTRAP_SILENT') {
+    throw 'Bootstrap environment-based optional settings are missing.'
 }
 
-# Reproduce the caller-scope condition that previously broke iex.
+# Reproduce the IEX-safe pattern: parameters belong to an invoked scriptblock, not the IEX script.
 $Version = ''
 $probe = @'
-param([string]$TargetVersion)
-'iex-scope-ok'
+& {
+    param([string]$TargetVersion)
+    if ($TargetVersion -eq '0.1.0') { 'iex-scope-ok' }
+} '0.1.0'
 '@
 $probeResult = Invoke-Expression $probe
 if ($probeResult -ne 'iex-scope-ok') {
-    throw 'Invoke-Expression caller-scope collision regression test failed.'
+    throw 'Invoke-Expression scriptblock parameter regression test failed.'
 }
+
 $required = @(
     'releases/latest',
     'browser_download_url',
@@ -57,6 +54,6 @@ if ($content -match '(?i)\b(powershell|pwsh)\.exe\b') {
     throw 'Bootstrap must not launch a separate PowerShell process.'
 }
 Write-Host '[PASS] Bootstrap PowerShell syntax'
-Write-Host '[PASS] Invoke-Expression caller-scope parameter collision regression'
+Write-Host '[PASS] Invoke-Expression nested scriptblock parameter regression'
 Write-Host '[PASS] x64 / GitHub Release / SHA-256 / Setup execution contract'
 Write-Host '[PASS] no external PowerShell process launch'

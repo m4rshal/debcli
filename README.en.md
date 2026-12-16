@@ -23,9 +23,13 @@ The Bootstrap downloads the Setup EXE and its SHA-256 sidecar, verifies the hash
 
 Pin a version or skip the confirmation prompt (progress remains visible):
 
-    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
-    & ([scriptblock]::Create($bootstrap)) -Silent
+    $env:DEBCLI_BOOTSTRAP_VERSION = '0.1.0'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_VERSION
+
+    $env:DEBCLI_BOOTSTRAP_SILENT = '1'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_SILENT
 
 **Distribution of debcli through WinGet is frozen due to technical issues.** `winget install --id m4rshal.Debcli` is not currently available. Use the GitHub Release Setup executable or Bootstrap for installation.
 
