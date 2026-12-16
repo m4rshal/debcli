@@ -16,6 +16,12 @@ Setup は Rust 製の Windows x64 CLI です。Waymark と同じく、ユーザ�
 
 Setup は %LOCALAPPDATA%\DebcliSetup に永続配置されます。Windows の「インストールされているアプリ」からの削除は永続 Setup を使用します。アンインストール後も Setup、ユーザー設定、Profileバックアップは保持されます。
 
+## インストール後の確認
+
+- `debcli --version`: インストール済みバージョン
+- `debcli list`: 利用可能なCLIコマンド
+- `doctor.ps1`: リポジトリに含まれる独立した環境診断スクリプト（`debcli doctor` ではありません）。リポジトリルートから `./doctor.ps1` を実行します。
+
 ## インライン実行
 
 Setupは次の操作をRustで直接実行します。

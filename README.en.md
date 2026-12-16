@@ -21,6 +21,8 @@ After a GitHub Release is published, install the latest version from PowerShell 
 
 The Bootstrap downloads the Setup EXE and its SHA-256 sidecar, verifies the hash, and runs Setup in the current terminal. Setup persists under `%LOCALAPPDATA%\DebcliSetup` and installs debcli under `%LOCALAPPDATA%\Programs\debcli`. No administrator rights or separate PowerShell window are required.
 
+`doctor.ps1` is a standalone environment diagnostic script in the repository, not a `debcli` subcommand. Run `./doctor.ps1` from the repository root. Use `debcli list` to view the installed CLI commands.
+
 Pin a version or skip the confirmation prompt (progress remains visible):
 
     $env:DEBCLI_BOOTSTRAP_VERSION = '0.1.0'
