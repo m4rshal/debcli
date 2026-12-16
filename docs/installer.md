@@ -92,12 +92,14 @@ Setup は自身を `%LOCALAPPDATA%\DebcliSetup` に永続配置し、debcli本�
 
 バージョン固定：
 
-    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
+    $env:DEBCLI_BOOTSTRAP_VERSION = '0.1.0'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_VERSION
 
 確認プロンプトを省略（進捗出力は維持）：
 
-    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -Silent
+    $env:DEBCLI_BOOTSTRAP_SILENT = '1'
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+    Remove-Item Env:DEBCLI_BOOTSTRAP_SILENT
 
-BootstrapはGitHub Releaseが公開されるまでは実行できません。PRブランチのCI ArtifactsはRelease assetではないため、初回Release公開前の検証ではSetup EXEを直接実行してください。
+BootstrapはGitHub Releasesの最新公開版、または `DEBCLI_BOOTSTRAP_VERSION` で指定した版を取得します。
