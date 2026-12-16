@@ -145,15 +145,23 @@ fn local_app_data() -> Result<PathBuf> {
 }
 
 #[cfg(windows)]
+fn is_reparse(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x400 != 0
+}
+
+#[cfg(windows)]
 fn persist_setup() -> Result<PathBuf> {
     let root = local_app_data()?.join("DebcliSetup");
     let marker = root.join(SETUP_MARKER);
     if root.exists() {
         let meta = fs::symlink_metadata(&root)?;
-        if !meta.is_dir() || meta.file_type().is_symlink() {
-            return fail("Setup の配置先がディレクトリではありません。");
+        if !meta.is_dir() || is_reparse(&meta) {
+            return fail("Setup の配置先が通常のディレクトリではありません。");
         }
-        if !marker.is_file() || fs::read(&marker)? != OWNER.as_bytes() {
+        let marker_meta = fs::symlink_metadata(&marker)
+            .map_err(|_| io::Error::other("Setup の所有マーカーがありません。"))?;
+        if !marker_meta.is_file() || is_reparse(&marker_meta) || fs::read(&marker)? != OWNER.as_bytes() {
             return fail("管理対象外の DebcliSetup ディレクトリがあります。");
         }
     } else {
