@@ -93,7 +93,7 @@ Setup は自身を `%LOCALAPPDATA%\DebcliSetup` に永続配置し、debcli本�
 バージョン固定：
 
     $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
-    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -TargetVersion 0.1.0
 
 確認プロンプトを省略（進捗出力は維持）：
 
