@@ -21,7 +21,7 @@
 - Silent switch: install --silent
 - UpgradeBehavior: install
 
-Setup は HKCU のアンインストール情報を登録し、WinGet が Windows のアプリ登録から削除コマンドを取得できるようにします。Scoop の依存パッケージは WinGet の管理対象外です。
+Setup は HKCU のアンインストール情報を登録し、WinGet が Windows のアプリ登録から削除コマンドを取得できるようにします。Microsoft Coreutils と Scoop の P0 コマンドは外部依存で、WinGet からは導入・更新・削除しません。必要なコマンドは別途導入してください。
 
 ## 公式提出
 
