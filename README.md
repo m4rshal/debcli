@@ -18,11 +18,23 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 
 ## インストール
 
-WinGet 公式リポジトリへの登録を準備中です。公開後は次のコマンドでユーザー単位に導入できます。
+GitHub Release 公開後は、PowerShell 5.1 以降で次の1行を実行すると、最新版の取得からインストールまで完了します。
+
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+
+Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し、現在のターミナル内でSetupを実行します。Setup本体は `%LOCALAPPDATA%\DebcliSetup` に永続配置され、debcli本体は `%LOCALAPPDATA%\Programs\debcli` に配置されます。管理者権限は不要です。
+
+バージョン固定やサイレント実行もできます。
+
+    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
+    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -Silent
+
+WinGet 公式リポジトリへの登録も準備中です。公開後は次のコマンドも利用できます。
 
     winget install --id m4rshal.Debcli -e
 
-登録完了までは GitHub Releases の Setup EXE または従来の ZIP を使用してください。WinGet 版は debcli 本体と PowerShell 連携のみを管理します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存のため自動導入せず、既存の Scoop パッケージも変更・削除しません。
+Bootstrap / WinGet 版は debcli 本体と PowerShell 連携のみを管理します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存のため自動導入せず、既存の Scoop パッケージも変更・削除しません。
 
 ## 利用方法
 
@@ -47,6 +59,7 @@ WinGet 公式リポジトリへの登録を準備中です。公開後は次の�
 | `doctor.ps1` | 環境診断（FAIL時は終了コード1） |
 | `package.ps1` | ポータブルZIP・Setup EXE・SHA-256生成 |
 | `build-setup.ps1` | Rust製Setup EXEのビルド・テスト |
+| `bootstrap.ps1` | GitHub ReleaseからSetup取得・SHA-256検証・実行 |
 | `installer/main.rs` | Setup CLI・永続化・アプリ登録 |
 | `winget/generate.ps1` | WinGetマニフェスト生成・検証 |
 | `portable.ps1` | ポータブル版のセットアップ |
