@@ -36,6 +36,7 @@ Scope: user
 InstallModes:
 - interactive
 - silent
+- silentWithProgress
 InstallerSwitches:
   Silent: install --silent
   SilentWithProgress: install --silent
