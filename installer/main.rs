@@ -686,7 +686,7 @@ mod tests {
 
     #[test]
     fn profile_block_is_updated_and_removed() {
-        let original = "before\r\n# >>> debcli managed block >>> sep\r\nold\r\n# <<< debcli managed block <<<\r\nafter\r\n";
+        let original = "before\r\n# >>> debcli managed block >>>\r\nold\r\n# <<< debcli managed block <<<\r\nafter\r\n";
         let (updated, state) = add_profile_block(original, r"C:\Program Files\debcli\loader.ps1").unwrap();
         assert_eq!(state, "updated");
         assert!(updated.starts_with("before\r\n"));
