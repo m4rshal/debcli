@@ -15,11 +15,23 @@ the System32 `curl`) are kept as they are.
 
 ## Installation
 
-WinGet publication is being prepared. After approval, install for the current user with:
+After a GitHub Release is published, install the latest version from PowerShell 5.1+ with one command:
+
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+
+The Bootstrap downloads the Setup EXE and its SHA-256 sidecar, verifies the hash, and runs Setup in the current terminal. Setup persists under `%LOCALAPPDATA%\DebcliSetup` and installs debcli under `%LOCALAPPDATA%\Programs\debcli`. No administrator rights or separate PowerShell window are required.
+
+Pin a version or skip the confirmation prompt (progress remains visible):
+
+    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
+    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -Silent
+
+WinGet publication is also being prepared. After approval:
 
     winget install --id m4rshal.Debcli -e
 
-Until then, use the Setup EXE or portable ZIP attached to GitHub Releases. The WinGet package manages debcli and its PowerShell integration only. Microsoft Coreutils and the Scoop P0 commands remain external dependencies; Setup does not install, update, or uninstall them.
+Bootstrap and WinGet manage debcli and its PowerShell integration only. Microsoft Coreutils and the Scoop P0 commands remain external dependencies; Setup does not install, update, or uninstall them.
 
 ## Two ways to use it
 
