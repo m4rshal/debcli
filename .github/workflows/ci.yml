@@ -29,6 +29,9 @@ jobs:
       - name: Build Setup and run Setup tests
         shell: pwsh
         run: .\build-setup.ps1
+      - name: Setup install/update/repair/uninstall smoke test
+        shell: pwsh
+        run: .\qa\setup-smoke.ps1
       - name: Generate WinGet manifests
         shell: pwsh
         run: |
