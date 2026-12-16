@@ -13,15 +13,35 @@ the System32 `curl`) are kept as they are.
 - **Changes:** `CHANGELOG.en.md`
 - **Licence:** `LICENSE` (MIT). Third-party notices: `THIRD_PARTY_NOTICES.en.md`
 
+## Installation
+
+After a GitHub Release is published, install the latest version from PowerShell 5.1+ with one command:
+
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+
+The Bootstrap downloads the Setup EXE and its SHA-256 sidecar, verifies the hash, and runs Setup in the current terminal. Setup persists under `%LOCALAPPDATA%\DebcliSetup` and installs debcli under `%LOCALAPPDATA%\Programs\debcli`. No administrator rights or separate PowerShell window are required.
+
+Pin a version or skip the confirmation prompt (progress remains visible):
+
+    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
+    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -Silent
+
+WinGet publication is also being prepared. After approval:
+
+    winget install --id m4rshal.Debcli -e
+
+Bootstrap and WinGet manage debcli and its PowerShell integration only. Microsoft Coreutils and the Scoop P0 commands remain external dependencies; Setup does not install, update, or uninstall them.
+
 ## Two ways to use it
 
-| | Installed (`install.ps1`) | Portable (`dist\debcli-0.1.0-portable.zip`) |
+| | Installed (WinGet / Setup / install.ps1) | Portable (dist\debcli-0.1.0-portable.zip) |
 |---|---|---|
 | Location | `%LOCALAPPDATA%\Programs\debcli\` | any folder you choose |
 | PowerShell profile | one managed block, reversible | not touched |
 | PATH | `bin` appended to the user PATH | not touched (optional `-AddToUserPath`) |
 | Aliases | `ls`, `cat`, `pwd`, `wget`, `curl`, `ps`, `kill` replaced in new shells | none |
-| Uninstall | `uninstall.ps1` | delete the folder |
+| Uninstall | WinGet / Windows Settings / uninstall.ps1 | delete the folder |
 
 Both use the same `debcli.exe`. Neither needs administrator rights.
 
@@ -34,7 +54,10 @@ debcli\
   update.ps1           rebuild, reinstall, update P0 Scoop packages
   uninstall.ps1        removes profile block, PATH entry and program files (keeps backup\)
   doctor.ps1           environment checks (exit 1 on FAIL)
-  package.ps1          release build + portable zip under dist\ (ignored by git)
+  package.ps1          portable ZIP + Setup EXE + SHA-256 under dist\ (ignored by git)
+  build-setup.ps1      builds and tests the Rust Setup EXE
+  installer/main.rs    Setup CLI, persistence and uninstall registration
+  winget/generate.ps1  generates and validates WinGet manifests
   portable.ps1         portable setup (hard links in bin\, no system changes)
   lib\common.ps1       profile block / PATH / encoding helpers (Windows PowerShell 5.1)
   share\debcli-compat.ps1   profile loader; applies aliasOverrides only

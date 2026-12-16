@@ -16,6 +16,26 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 
 日本語をドキュメントの主言語とし、英語版も提供します。コマンド名、オプション、CLI出力は原則として変更しません。
 
+## インストール
+
+GitHub Release 公開後は、PowerShell 5.1 以降で次の1行を実行すると、最新版の取得からインストールまで完了します。
+
+    irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1 | iex
+
+Bootstrap は GitHub Releases から Setup EXE と SHA-256 を取得・検証し、現在のターミナル内でSetupを実行します。Setup本体は `%LOCALAPPDATA%\DebcliSetup` に永続配置され、debcli本体は `%LOCALAPPDATA%\Programs\debcli` に配置されます。管理者権限は不要です。
+
+バージョン固定やサイレント実行もできます。
+
+    $bootstrap = irm https://raw.githubusercontent.com/m4rshal/debcli/main/bootstrap.ps1
+    & ([scriptblock]::Create($bootstrap)) -Version 0.1.0
+    & ([scriptblock]::Create($bootstrap)) -Silent
+
+WinGet 公式リポジトリへの登録も準備中です。公開後は次のコマンドも利用できます。
+
+    winget install --id m4rshal.Debcli -e
+
+Bootstrap / WinGet 版は debcli 本体と PowerShell 連携のみを管理します。Microsoft Coreutils と Scoop の P0 コマンドは外部依存のため自動導入せず、既存の Scoop パッケージも変更・削除しません。
+
 ## 利用方法
 
 | 項目 | インストール版 | ポータブル版 |
@@ -24,7 +44,7 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 | PowerShellプロファイル | 管理ブロックを追加（復元可能） | 変更なし |
 | PATH | ユーザーPATHの末尾にbinを追加 | 変更なし（任意で `-AddToUserPath`） |
 | エイリアス | 新しいシェルで ls、cat、pwd、wget、curl、ps、kill を置換 | 変更なし |
-| アンインストール | `uninstall.ps1` | フォルダーを削除 |
+| アンインストール | WinGet / Windows 設定 / `uninstall.ps1` | フォルダーを削除 |
 
 両方式とも同じ実行ファイルを使用し、インストール自体に管理者権限は不要です。
 
@@ -37,7 +57,11 @@ Rust製の単一マルチコールバイナリ（`debcli.exe`）が `ip`、`ss`�
 | `update.ps1` | 再ビルド・再インストール・P0 Scoopパッケージ更新 |
 | `uninstall.ps1` | 管理ブロック、PATH、プログラム削除（backupを保持） |
 | `doctor.ps1` | 環境診断（FAIL時は終了コード1） |
-| `package.ps1` | リリースビルドとdistへのZIP生成 |
+| `package.ps1` | ポータブルZIP・Setup EXE・SHA-256生成 |
+| `build-setup.ps1` | Rust製Setup EXEのビルド・テスト |
+| `bootstrap.ps1` | GitHub ReleaseからSetup取得・SHA-256検証・実行 |
+| `installer/main.rs` | Setup CLI・永続化・アプリ登録 |
+| `winget/generate.ps1` | WinGetマニフェスト生成・検証 |
 | `portable.ps1` | ポータブル版のセットアップ |
 | `lib/common.ps1` | プロファイル・PATH・文字コード処理（PowerShell 5.1） |
 | `share/debcli-compat.ps1` | プロファイルローダー（aliasOverridesのみ適用） |

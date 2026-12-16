@@ -252,6 +252,7 @@ fn command_line(pid: u32) -> Option<String> {
         if !read(buf_ptr, &mut raw) {
             return None;
         }
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         let words: Vec<u16> = raw
             .chunks_exact(2)
             .map(|c| u16::from_le_bytes([c[0], c[1]]))

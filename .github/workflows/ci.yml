@@ -1,0 +1,60 @@
+name: debcli
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+        working-directory: rs
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: rs
+      - name: Unit tests
+        run: cargo test --locked
+        working-directory: rs
+      - name: Build Setup and run Setup tests
+        shell: pwsh
+        run: .\build-setup.ps1
+      - name: Setup install/update/repair/uninstall smoke test
+        shell: pwsh
+        run: .\qa\setup-smoke.ps1
+      - name: Bootstrap syntax and contract smoke test
+        shell: pwsh
+        run: .\qa\bootstrap-smoke.ps1
+      - name: Generate WinGet manifests
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --manifest-path .\rs\Cargo.toml --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq debcli | Select-Object -First 1 -ExpandProperty version
+          $validate = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+          if ($validate) {
+            .\winget\generate.ps1 -Installer ".\dist\Debcli-Setup-$version-windows-x64.exe" -Validate
+          } else {
+            Write-Warning "winget CLI is unavailable on this runner; manifest generation was checked."
+            .\winget\generate.ps1 -Installer ".\dist\Debcli-Setup-$version-windows-x64.exe"
+          }
+      - name: Package portable ZIP
+        shell: pwsh
+        run: .\package.ps1 -SkipBuild -SkipSetup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debcli-windows-x64
+          path: |
+            dist/Debcli-Setup-*.exe
+            dist/Debcli-Setup-*.exe.sha256
+            dist/debcli-*-portable.zip
+            dist/debcli-*-portable.zip.sha256
+            dist/winget/**
