@@ -7,6 +7,9 @@ $root = $PSScriptRoot
 if (-not $SkipBuild) { & (Join-Path $root 'build.ps1') }
 $exe = Join-Path $root 'rs\target\release\debcli.exe'
 $version = (& $exe --version).Split(' ')[1]
+if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+    throw "Git tag $($env:GITHUB_REF_NAME) does not match package version $version."
+}
 $name = "debcli-$version-portable"
 $stage = Join-Path $root "dist\$name"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
