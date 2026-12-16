@@ -1,6 +1,3 @@
-﻿$bootstrapVersion = $env:DEBCLI_BOOTSTRAP_VERSION
-$bootstrapQuiet = $env:DEBCLI_BOOTSTRAP_SILENT -eq '1'
-
 & {
     param([string]$RequestedVersion, [switch]$Quiet)
 
@@ -130,7 +127,7 @@ $bootstrapQuiet = $env:DEBCLI_BOOTSTRAP_SILENT -eq '1'
 
         Write-Host ''
         Write-Host "debcli v$resolvedVersion のインストールが完了しました。" -ForegroundColor Green
-        Write-Host '新しいPowerShellターミナルを開いて debcli / doctor を確認してください。'
+        Write-Host '新しいPowerShellターミナルを開いて debcli --version / debcli list を確認してください。'
     }
     catch {
         Write-Error -ErrorRecord $_
@@ -142,4 +139,4 @@ $bootstrapQuiet = $env:DEBCLI_BOOTSTRAP_SILENT -eq '1'
         }
         [Net.ServicePointManager]::SecurityProtocol = $oldSecurityProtocol
     }
-} $bootstrapVersion $bootstrapQuiet
+} $env:DEBCLI_BOOTSTRAP_VERSION ($env:DEBCLI_BOOTSTRAP_SILENT -eq '1')
