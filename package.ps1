@@ -21,6 +21,8 @@ $zip = Join-Path $root "dist\$name.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
 $size = (Get-Item -LiteralPath $zip).Length
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name.zip" -Encoding ASCII
 Write-Host ("[ok] {0} ({1:N0} bytes)" -f $zip, $size)
 if (-not $SkipSetup) {
     & (Join-Path $root 'build-setup.ps1') -SkipBuild
