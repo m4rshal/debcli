@@ -17,7 +17,10 @@ if ($parameterNames -notcontains 'TargetVersion' -or $parameterNames -contains '
     throw "Bootstrap parameter names are unsafe for Invoke-Expression: $($parameterNames -join ', ')"
 }
 foreach ($parameter in $ast.ParamBlock.Parameters) {
-    if ($parameter.Attributes.Count -gt 0) {
+    $unsafeAttributes = @($parameter.Attributes | Where-Object {
+        $_ -isnot [System.Management.Automation.Language.TypeConstraintAst]
+    })
+    if ($unsafeAttributes.Count -gt 0) {
         throw "Bootstrap top-level parameter attributes can collide with caller-scope variables: $($parameter.Name.VariablePath.UserPath)"
     }
 }
