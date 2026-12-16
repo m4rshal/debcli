@@ -28,6 +28,43 @@ if ($content -match 'ValidatePattern') {
     throw 'Bootstrap must validate the requested version inside its isolated execution scope.'
 }
 
+if ($content -match '(?m)^\s*\[CmdletBinding\(\)\]\s*
+# Reproduce the caller-scope condition that previously broke iex.
+$Version = ''
+$probe = @'
+param([string]$TargetVersion)
+'iex-scope-ok'
+'@
+$probeResult = Invoke-Expression $probe
+if ($probeResult -ne 'iex-scope-ok') {
+    throw 'Invoke-Expression caller-scope collision regression test failed.'
+}
+$required = @(
+    'releases/latest',
+    'browser_download_url',
+    'Get-FileHash',
+    'SHA256',
+    'Is64BitOperatingSystem',
+    'Debcli-Setup-',
+    'LASTEXITCODE',
+    'Remove-Item'
+)
+foreach ($term in $required) {
+    if ($content -notmatch [regex]::Escape($term)) {
+        throw "Bootstrap contract missing: $term"
+    }
+}
+if ($content -match '(?i)\b(powershell|pwsh)\.exe\b') {
+    throw 'Bootstrap must not launch a separate PowerShell process.'
+}
+Write-Host '[PASS] Bootstrap PowerShell syntax'
+Write-Host '[PASS] Invoke-Expression caller-scope parameter collision regression'
+Write-Host '[PASS] x64 / GitHub Release / SHA-256 / Setup execution contract'
+Write-Host '[PASS] no external PowerShell process launch'
+) {
+    throw 'Bootstrap must not use CmdletBinding when executed through Invoke-Expression.'
+}
+
 # Reproduce the caller-scope condition that previously broke iex.
 $Version = ''
 $probe = @'
