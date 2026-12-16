@@ -550,7 +550,7 @@ fn remove_install_files(install_root: &Path) -> Result<()> {
 fn status() -> Result<()> {
     let root = local_app_data()?.join("Programs").join("debcli");
     let exe = root.join("bin").join("debcli.exe");
-    if let Some(version) = query_value("DisplayVersion")? {
+    if let Some(version) = validate_registration()? {
         if exe.is_file() {
             println!("debcli: installed ({version})");
             println!("Location: {}", root.display());
