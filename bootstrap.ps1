@@ -19,7 +19,7 @@ param(
         if (-not [Environment]::Is64BitOperatingSystem) {
             throw 'debcli Setup は Windows x64 のみをサポートします。'
         }
-        if ($PSVersionTable.PSVersion.Major -lt 5) {
+        if ([version]$PSVersionTable.PSVersion -lt [version]'5.1') {
             throw 'PowerShell 5.1 以降が必要です。'
         }
 
@@ -88,8 +88,8 @@ param(
         $checksumPath = Join-Path $workRoot $checksumName
 
         Write-Host "[2/4] Setup v$resolvedVersion をダウンロードしています..."
-        Invoke-WebRequest -Uri $setupAsset[0].browser_download_url -OutFile $setupPath -UseBasicParsing -TimeoutSec 180
-        Invoke-WebRequest -Uri $checksumAsset[0].browser_download_url -OutFile $checksumPath -UseBasicParsing -TimeoutSec 30
+        [void](Invoke-WebRequest -Uri $setupAsset[0].browser_download_url -OutFile $setupPath -UseBasicParsing -TimeoutSec 180)
+        [void](Invoke-WebRequest -Uri $checksumAsset[0].browser_download_url -OutFile $checksumPath -UseBasicParsing -TimeoutSec 30)
 
         if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
             throw 'Setup EXE のダウンロードに失敗しました。'
