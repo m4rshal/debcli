@@ -24,7 +24,8 @@ PackageVersion: __VERSION__
 DefaultLocale: ja-JP
 ManifestType: version
 ManifestVersion: 1.6.0
-'@.Replace('__VERSION__', $version)
+'@
+$versionManifest = $versionManifest.Replace('__VERSION__', $version)
 
 $installerManifest = @'
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
@@ -50,7 +51,8 @@ Installers:
     ProductCode: m4rshal.Debcli
 ManifestType: installer
 ManifestVersion: 1.6.0
-'@.Replace('__VERSION__', $version).Replace('__RELEASE__', $release).Replace('__SHA256__', $hash)
+'@
+$installerManifest = $installerManifest.Replace('__VERSION__', $version).Replace('__RELEASE__', $release).Replace('__SHA256__', $hash)
 
 $jaManifest = @'
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
@@ -77,7 +79,8 @@ Tags:
 - windows
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
-'@.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
+'@
+$jaManifest = $jaManifest.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
 
 $enManifest = @'
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
@@ -104,7 +107,8 @@ Tags:
 - windows
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
-'@.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
+'@
+$enManifest = $enManifest.Replace('__VERSION__', $version).Replace('__RELEASE_NOTES__', "https://github.com/m4rshal/debcli/releases/tag/v$version")
 
 $files = @{
     "m4rshal.Debcli.yaml" = $versionManifest
